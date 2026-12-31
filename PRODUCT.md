@@ -33,6 +33,14 @@ bounces.
   row of action tiles that all fit on screen, then description and comments. Up next is a
   dense list of rows.
 - The library opens with three shortcut tiles (History, Watch later, Channels).
+- Settings is a short first page (account, then one row per area with what it is set to) and
+  a page per area. A pick-one setting is a list with a mark on the choice, not a row of chips.
+- The player's options sheet is a menu (Quality, Speed, Audio only) that opens a list for each.
+  Qualities are named by tier, so a 1920 x 960 video is 1080p.
+- A channel page has the channel's name in the bar once its header has scrolled away, tabs
+  that stay pinned (Videos, Shorts, Live, Playlists, whichever the channel has), and compact
+  rows. It opens on the first tab that has something in it.
+- Tapping a tab always shows that tab's first page, whatever was opened on top of it.
 - Glass is for chrome that floats over content: top bar buttons and action pills. Content
   itself sits on quiet panels or directly on the background.
 - The dock is one full-width frosted bar fixed to the bottom edge. Swiping up through a feed

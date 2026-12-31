@@ -32,6 +32,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.unit.Dp
+import app.neptube.ui.components.ChoiceRow
+import app.neptube.ui.components.NeptubeSwitch
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -175,6 +190,15 @@ private val QualityOptions = listOf(0, 2160, 1440, 1080, 720, 480, 360)
 
 fun qualityLabel(height: Int) = if (height == 0) "Auto" else "${height}p"
 
+/** The pages of Settings. The first lists the others, each with what it is set to. */
+enum class SettingsPage(val title: String) {
+    Overview("Settings"),
+    Appearance("Appearance"),
+    Playback("Playback"),
+    SponsorBlock("SponsorBlock"),
+    Privacy("Privacy"),
+}
+
 @Composable
 fun SettingsRoute() {
     val container = LocalContainer.current
@@ -189,81 +213,141 @@ private val ContentMaxWidth = 640.dp
 private val PanelShape = RoundedCornerShape(26.dp)
 
 @Composable
-fun SettingsScreen(settings: Settings, profile: GoogleProfile?, account: AccountUiState, actions: SettingsViewModel?) {
+fun SettingsScreen(
+    settings: Settings,
+    profile: GoogleProfile?,
+    account: AccountUiState,
+    actions: SettingsViewModel?,
+    startPage: SettingsPage = SettingsPage.Overview,
+) {
     val nav = LocalNav.current
+    var page by rememberSaveable { mutableStateOf(startPage) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    val up: () -> Unit = { if (page == SettingsPage.Overview) nav.back() else page = SettingsPage.Overview }
+    BackHandler(page != SettingsPage.Overview) { page = SettingsPage.Overview }
 
-    GlassScaffold(topBar = { DetailTopBar(nav.back, "Settings") }) { padding ->
-        LazyColumn(
+    GlassScaffold(topBar = { DetailTopBar(up, page.title) }) { padding ->
+        AnimatedContent(
+            page,
             Modifier.fillMaxSize(),
-            contentPadding = padding,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(26.dp),
-        ) {
-
-            item("account") { AccountPanel(profile, account, actions) }
-
-            item("appearance") {
-                Section("Appearance") {
-                    ThemePicker(settings.themeMode) { actions?.setTheme(it) }
-                    RowDivider()
-                    ToggleRow(
-                        "Reduce transparency",
-                        if (supportsLiveGlass) "Solid surfaces in place of glass. Easier to read and lighter on the battery."
-                        else "Live glass needs Android 12 or newer, so this device always uses solid surfaces.",
-                        settings.reduceTransparency || !supportsLiveGlass,
-                        icon = Icons.Rounded.BlurOff,
-                        enabled = supportsLiveGlass,
-                    ) { actions?.setReduceTransparency(it) }
-                }
-            }
-
-            item("playback") {
-                Section("Playback") {
-                    SettingRow("Highest quality", "Higher resolutions use more data. Auto follows your connection.", Icons.Rounded.HighQuality)
-                    ChipRow(QualityOptions, settings.maxVideoHeight, ::qualityLabel, { actions?.setMaxHeight(it) }, Modifier.padding(bottom = 14.dp))
-                    RowDivider()
-                    ToggleRow("Autoplay the next video", null, settings.autoplayNext, Icons.Rounded.SkipNext) { actions?.setAutoplay(it) }
-                    RowDivider()
-                    ToggleRow("Keep playing in the background", "Audio carries on when you leave the app or lock the screen.", settings.backgroundPlayback, Icons.Rounded.Headphones) {
-                        actions?.setBackground(it)
-                    }
-                }
-            }
-
-            item("sponsorblock") {
-                Section("SponsorBlock") {
-                    ToggleRow(
-                        "Skip marked segments",
-                        "Uses the community-maintained SponsorBlock database. Only a short hash of the video ID is sent.",
-                        settings.sponsorBlockEnabled,
-                        Icons.Rounded.FastForward,
-                    ) { actions?.setSponsorBlock(it) }
-                    AnimatedVisibility(settings.sponsorBlockEnabled) {
-                        Column {
-                            SkipCategory.entries.forEach { category ->
+            transitionSpec = {
+                // Going in, the new page comes from the right; coming back, from the left.
+                val into = if (targetState == SettingsPage.Overview) -1 else 1
+                (slideInHorizontally(Motion.standard(Motion.Slow)) { it / 5 * into } + fadeIn(Motion.standard())) togetherWith
+                    (slideOutHorizontally(Motion.standard(Motion.Slow)) { -it / 8 * into } + fadeOut(Motion.standard(Motion.Quick)))
+            },
+            label = "settingsPage",
+        ) { shown ->
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = padding,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when (shown) {
+                    SettingsPage.Overview -> {
+                        item("account") { AccountPanel(profile, account, actions) }
+                        item("pages") {
+                            Panel {
+                                PageRow(Icons.Rounded.Palette, "Appearance", settings.appearanceSummary()) { page = SettingsPage.Appearance }
                                 RowDivider()
-                                // No icon: these sit indented under the switch they belong to.
-                                ToggleRow(category.label, category.description, category.id in settings.skipCategories) {
-                                    actions?.setSkipCategory(category.id, it)
+                                PageRow(Icons.Rounded.PlayCircle, "Playback", settings.playbackSummary()) { page = SettingsPage.Playback }
+                                RowDivider()
+                                PageRow(Icons.Rounded.FastForward, "SponsorBlock", settings.sponsorBlockSummary()) { page = SettingsPage.SponsorBlock }
+                                RowDivider()
+                                PageRow(Icons.Rounded.Shield, "Privacy", settings.privacySummary()) { page = SettingsPage.Privacy }
+                            }
+                        }
+                        item("about") { AboutPanel() }
+                    }
+
+                    SettingsPage.Appearance -> {
+                        item("theme") { Panel { ThemePicker(settings.themeMode) { actions?.setTheme(it) } } }
+                        item("glass") {
+                            Panel {
+                                ToggleRow(
+                                    "Reduce transparency",
+                                    if (supportsLiveGlass) "Solid surfaces in place of glass. Easier to read and lighter on the battery."
+                                    else "Live glass needs Android 12 or newer, so this device always uses solid surfaces.",
+                                    settings.reduceTransparency || !supportsLiveGlass,
+                                    icon = Icons.Rounded.BlurOff,
+                                    enabled = supportsLiveGlass,
+                                ) { actions?.setReduceTransparency(it) }
+                            }
+                        }
+                    }
+
+                    SettingsPage.Playback -> {
+                        item("behaviour") {
+                            Panel {
+                                ToggleRow("Autoplay the next video", null, settings.autoplayNext, Icons.Rounded.SkipNext) { actions?.setAutoplay(it) }
+                                RowDivider()
+                                ToggleRow(
+                                    "Keep playing in the background",
+                                    "Audio carries on when you leave the app or lock the screen.",
+                                    settings.backgroundPlayback,
+                                    Icons.Rounded.Headphones,
+                                ) { actions?.setBackground(it) }
+                            }
+                        }
+                        item("quality") {
+                            Panel("Highest quality", "Higher qualities use more data. Auto follows your connection. You can change it for one video from the player.") {
+                                Column(Modifier.selectableGroup().padding(vertical = 6.dp)) {
+                                    QualityOptions.forEach { height ->
+                                        ChoiceRow(
+                                            qualityLabel(height),
+                                            height == settings.maxVideoHeight,
+                                            { actions?.setMaxHeight(height) },
+                                            note = when (height) {
+                                                2160 -> "4K"
+                                                1080 -> "Full HD"
+                                                720 -> "HD"
+                                                else -> null
+                                            },
+                                            horizontalPadding = 20.dp,
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                    }
+
+                    SettingsPage.SponsorBlock -> {
+                        item("switch") {
+                            Panel(note = "Uses the community-maintained SponsorBlock database. Only a short hash of the video ID is sent.") {
+                                ToggleRow("Skip marked segments", null, settings.sponsorBlockEnabled, Icons.Rounded.FastForward) { actions?.setSponsorBlock(it) }
+                            }
+                        }
+                        item("kinds") {
+                            AnimatedVisibility(settings.sponsorBlockEnabled) {
+                                Panel("What to skip") {
+                                    SkipCategory.entries.forEachIndexed { index, category ->
+                                        if (index > 0) RowDivider(start = 20.dp)
+                                        ToggleRow(category.label, category.description, category.id in settings.skipCategories) {
+                                            actions?.setSkipCategory(category.id, it)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsPage.Privacy -> {
+                        item("history") {
+                            Panel(note = "History stays on this phone. It is what Continue watching and resume positions are made from.") {
+                                ToggleRow("Save watch and search history", null, settings.saveHistory, Icons.Rounded.History) { actions?.setSaveHistory(it) }
+                            }
+                        }
+                        item("clear") {
+                            Panel {
+                                SettingRow("Clear watch history", null, Icons.Rounded.DeleteSweep, Modifier.clickable(role = Role.Button) { confirmClearHistory = true })
+                                RowDivider()
+                                SettingRow("Clear search history", null, Icons.Rounded.SearchOff, Modifier.clickable(role = Role.Button) { actions?.clearSearches() })
                             }
                         }
                     }
                 }
             }
-
-            item("privacy") {
-                Section("Privacy") {
-                    ToggleRow("Save watch and search history", "Stored on this device only.", settings.saveHistory, Icons.Rounded.History) { actions?.setSaveHistory(it) }
-                    RowDivider()
-                    SettingRow("Clear watch history", null, Icons.Rounded.DeleteSweep, Modifier.clickable(role = Role.Button) { confirmClearHistory = true })
-                    RowDivider()
-                    SettingRow("Clear search history", null, Icons.Rounded.SearchOff, Modifier.clickable(role = Role.Button) { actions?.clearSearches() })
-                }
-            }
-
-            item("about") { AboutPanel() }
         }
     }
 
@@ -283,6 +367,27 @@ fun SettingsScreen(settings: Settings, profile: GoogleProfile?, account: Account
     }
 }
 
+private fun Settings.appearanceSummary(): String {
+    val theme = when (themeMode) {
+        ThemeMode.System -> "Follows the phone"
+        ThemeMode.Dark -> "Dark"
+        ThemeMode.Light -> "Light"
+    }
+    return if (reduceTransparency || !supportsLiveGlass) "$theme · solid surfaces" else "$theme · glass"
+}
+
+private fun Settings.playbackSummary(): String =
+    (if (maxVideoHeight == 0) "Auto quality" else "Up to ${maxVideoHeight}p") + " · autoplay " + if (autoplayNext) "on" else "off"
+
+private fun Settings.sponsorBlockSummary(): String = when {
+    !sponsorBlockEnabled -> "Off"
+    skipCategories.isEmpty() -> "On, with nothing chosen to skip"
+    skipCategories.size == 1 -> "Skips 1 kind of segment"
+    else -> "Skips ${skipCategories.size} kinds of segment"
+}
+
+private fun Settings.privacySummary(): String = if (saveHistory) "History is kept on this phone" else "History is not kept"
+
 /** Who is signed in, or the invitation to sign in. Sits first because it changes what the app can show. */
 @Composable
 private fun AccountPanel(profile: GoogleProfile?, account: AccountUiState, actions: SettingsViewModel?) {
@@ -293,7 +398,7 @@ private fun AccountPanel(profile: GoogleProfile?, account: AccountUiState, actio
         Modifier
             .widthIn(max = ContentMaxWidth)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 12.dp)
             .clip(PanelShape)
             .background(colors.ink.copy(alpha = 0.06f))
             .padding(20.dp),
@@ -334,23 +439,32 @@ private fun AccountPanel(profile: GoogleProfile?, account: AccountUiState, actio
     }
 }
 
-/** A titled group of rows on one quiet panel. */
+/** A group of rows on one quiet panel, with an optional name above and an explanation below. */
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Panel(title: String? = null, note: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val colors = NeptubeTheme.colors
-    Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = 16.dp)) {
-        Text(title, Modifier.padding(start = 6.dp, bottom = 10.dp), style = Type.Section, color = colors.ink)
+    Column(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = 12.dp)) {
+        if (title != null) Text(title, Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp), style = Type.Headline, color = colors.ink)
         Column(Modifier.fillMaxWidth().clip(PanelShape).background(colors.ink.copy(alpha = 0.06f)), content = content)
+        if (note != null) Text(note, Modifier.padding(start = 10.dp, top = 10.dp, end = 10.dp), style = Type.Label, color = colors.muted)
     }
 }
 
 /** Starts where the row text starts, so the icons read as one column. */
 @Composable
-private fun RowDivider() {
-    Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(1.dp).background(NeptubeTheme.colors.hairline))
+private fun RowDivider(start: Dp = 68.dp) {
+    Box(Modifier.padding(start = start).fillMaxWidth().height(1.dp).background(NeptubeTheme.colors.hairline))
 }
 
-/** One line of a section: an icon (or the space for one), a title, an optional explanation. */
+/** A row on the first page that opens one of the others and says what it is set to. */
+@Composable
+private fun PageRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+    SettingRow(title, summary, icon, Modifier.clickable(role = Role.Button, onClick = onClick)) {
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = NeptubeTheme.colors.muted)
+    }
+}
+
+/** One line of a panel: an icon, a title, an optional explanation, and whatever sits at the end. */
 @Composable
 private fun SettingRow(
     title: String,
@@ -362,18 +476,19 @@ private fun SettingRow(
 ) {
     val colors = NeptubeTheme.colors
     Row(
-        modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).alpha(if (enabled) 1f else 0.55f).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 66.dp)
+            .alpha(if (enabled) 1f else 0.55f)
+            .padding(start = if (icon != null) 16.dp else 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).then(
-                if (icon != null) Modifier.background(colors.ink.copy(alpha = 0.09f)) else Modifier,
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = colors.ink)
+        if (icon != null) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(colors.ink.copy(alpha = 0.09f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(21.dp), tint = colors.ink)
+            }
         }
-        Column(Modifier.weight(1f).padding(start = 16.dp, end = if (trailing != null) 14.dp else 0.dp)) {
+        Column(Modifier.weight(1f).padding(start = if (icon != null) 14.dp else 0.dp, end = if (trailing != null) 14.dp else 0.dp)) {
             Text(title, style = Type.Headline, color = colors.ink)
             if (description != null) Text(description, Modifier.padding(top = 3.dp), style = Type.Label, color = colors.muted)
         }
@@ -390,33 +505,19 @@ private fun ToggleRow(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
-    val colors = NeptubeTheme.colors
     SettingRow(
         title,
         description,
         icon,
         Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         enabled = enabled,
-    ) {
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = colors.primary,
-                checkedThumbColor = colors.onPrimary,
-                uncheckedTrackColor = colors.ink.copy(alpha = 0.10f),
-                uncheckedThumbColor = colors.muted,
-                uncheckedBorderColor = colors.ink.copy(alpha = 0.22f),
-            ),
-        )
-    }
+    ) { NeptubeSwitch(checked, enabled) }
 }
 
 /** Three small pictures of the app, one per theme, so the choice is visible before it is made. */
 @Composable
 private fun ThemePicker(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(16.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 18.dp, end = 16.dp, bottom = 16.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ThemeMode.entries.forEach { mode ->
             ThemeTile(mode, mode == selected, { onSelect(mode) }, Modifier.weight(1f))
         }
@@ -499,7 +600,7 @@ private fun MiniScreen(palette: NeptubeColors, modifier: Modifier = Modifier) {
 private fun AboutPanel() {
     val colors = NeptubeTheme.colors
     Row(
-        Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = 16.dp).clip(PanelShape).background(colors.ink.copy(alpha = 0.06f)).padding(18.dp),
+        Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(horizontal = 12.dp).clip(PanelShape).background(colors.ink.copy(alpha = 0.06f)).padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {

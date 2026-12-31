@@ -116,3 +116,28 @@ fun htmlToPlainText(html: String): String =
         .replace("&#39;", "'")
         .replace("&nbsp;", " ")
         .trim()
+
+/** "3 days ago" for a moment in the past, in the same words YouTube's own lists use. */
+internal fun relativeAge(thenMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+    val minutes = ((nowMillis - thenMillis) / 60_000).coerceAtLeast(0)
+    fun ago(count: Long, unit: String) = if (count == 1L) "1 $unit ago" else "$count ${unit}s ago"
+    val day = 60L * 24
+    return when {
+        minutes < 1 -> "Just now"
+        minutes < 60 -> ago(minutes, "minute")
+        minutes < day -> ago(minutes / 60, "hour")
+        minutes < day * 7 -> ago(minutes / day, "day")
+        minutes < day * 30 -> ago(minutes / (day * 7), "week")
+        minutes < day * 365 -> ago(minutes / (day * 30), "month")
+        else -> ago(minutes / (day * 365), "year")
+    }
+}
+
+/**
+ * What to show as a video's age. Lists give a readable text such as "3 days ago", but a video's
+ * own page gives a machine timestamp, which is turned into the same kind of text here.
+ */
+internal fun uploadLabel(text: String?, atMillis: Long?, nowMillis: Long = System.currentTimeMillis()): String? {
+    val machine = text == null || Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(text)
+    return if (machine && atMillis != null) relativeAge(atMillis, nowMillis) else text
+}

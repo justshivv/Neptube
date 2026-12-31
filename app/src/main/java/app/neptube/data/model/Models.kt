@@ -128,8 +128,12 @@ data class ChannelDetails(
     val videos: Paged<VideoItem>,
     internal val videosTab: Any?,
     internal val shortsTab: Any? = null,
+    internal val liveTab: Any? = null,
+    internal val playlistsTab: Any? = null,
 ) {
     val hasShorts: Boolean get() = shortsTab != null
+    val hasLive: Boolean get() = liveTab != null
+    val hasPlaylists: Boolean get() = playlistsTab != null
 }
 
 /** A list of shorts handed from the screen that listed them to the Shorts pager. */
@@ -176,3 +180,17 @@ val DiscoverTopics = listOf(
     DiscoverTopic("cooking", "Cooking", null, "cooking recipe"),
     DiscoverTopic("travel", "Travel", null, "travel documentary 4k"),
 )
+
+private val QualityTiers = intArrayOf(144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
+
+/**
+ * The quality a frame size is known by. It is not simply the height: a wide 1920 x 960 video
+ * and an upright 1080 x 1920 short are both "1080p".
+ */
+fun qualityTier(width: Int, height: Int): Int {
+    if (width <= 0 || height <= 0) return maxOf(width, height, 0)
+    val short = minOf(width, height)
+    val long = maxOf(width, height)
+    val size = maxOf(short, (long * 9 + 8) / 16)
+    return QualityTiers.minBy { kotlin.math.abs(it - size) }
+}

@@ -25,6 +25,7 @@ import app.neptube.data.LibraryRepository
 import app.neptube.data.model.SkipSegment
 import app.neptube.data.model.StreamDetails
 import app.neptube.data.model.VideoItem
+import app.neptube.data.model.qualityTier
 import app.neptube.data.model.FeedEntry
 import app.neptube.data.settings.SettingsStore
 import app.neptube.data.settings.SkipCategory
@@ -63,6 +64,8 @@ data class PlayerUiState(
     val audioOnly: Boolean = false,
     /** Heights the current stream offers, tallest first. */
     val availableHeights: List<Int> = emptyList(),
+    /** The quality on screen right now, or 0 before the first frame. */
+    val playingHeight: Int = 0,
     /** Tallest height the player may pick; 0 means no limit. */
     val maxHeight: Int = 0,
     val videoAspect: Float = 16f / 9f,
@@ -117,6 +120,12 @@ class PlayerController(
     private var tickJob: Job? = null
     private val skipped = mutableSetOf<SkipSegment>()
     private val prefetched = LinkedHashMap<String, Deferred<StreamDetails>>()
+
+    /** True while the current video plays from plain files, where each quality is its own file. */
+    private var fromFiles = false
+
+    /** For a manifest: quality name to the tallest frame height offered under it. */
+    private var trackHeights: Map<Int, Int> = emptyMap()
     private var lastSavedPositionMs = 0L
 
     private val listener = object : Player.Listener {
@@ -138,19 +147,27 @@ class PlayerController(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            val heights = tracks.groups
+            // Playing from files, there is one track; the choices are the other files instead.
+            if (fromFiles) return
+            // Quality name -> the tallest frame that goes by it, which is what the player limits by.
+            trackHeights = tracks.groups
                 .filter { it.type == C.TRACK_TYPE_VIDEO }
-                .flatMap { group -> (0 until group.length).map { group.getTrackFormat(it).height } }
-                .filter { it > 0 }
-                .distinct()
-                .sortedDescending()
-            _state.update { it.copy(availableHeights = heights) }
+                .flatMap { group -> (0 until group.length).map { group.getTrackFormat(it) } }
+                .filter { it.height > 0 }
+                .groupBy({ qualityTier(it.width, it.height) }, { it.height })
+                .mapValues { it.value.max() }
+            _state.update { it.copy(availableHeights = trackHeights.keys.sortedDescending()) }
+            val state = _state.value
+            controller?.let { player ->
+                val wanted = frameLimit(state.maxHeight)
+                if (player.trackSelectionParameters.maxVideoHeight != wanted) applyTrackLimits(player, state.maxHeight, state.audioOnly)
+            }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
                 val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
-                _state.update { it.copy(videoAspect = aspect.coerceIn(0.5f, 2.4f)) }
+                _state.update { it.copy(videoAspect = aspect.coerceIn(0.5f, 2.4f), playingHeight = qualityTier(videoSize.width, videoSize.height)) }
             }
         }
     }
@@ -224,7 +241,19 @@ class PlayerController(
                 val state = _state.value
                 val maxHeight = if (state.maxHeight != 0) state.maxHeight else prefs.maxVideoHeight
                 val speed = if (state.speed != 1f) state.speed else prefs.playbackSpeed
-                _state.update { it.copy(video = merged, details = details, loading = false, maxHeight = maxHeight, speed = speed) }
+                fromFiles = details.playsFromFiles(preferFiles = shorts)
+                trackHeights = emptyMap()
+                _state.update {
+                    it.copy(
+                        video = merged,
+                        details = details,
+                        loading = false,
+                        maxHeight = maxHeight,
+                        speed = speed,
+                        playingHeight = 0,
+                        availableHeights = if (fromFiles) details.fileHeights() else emptyList(),
+                    )
+                }
 
                 val resumeAt = if (shorts) 0L else library.resumePosition(video.id).takeIf { position ->
                     val durationMs = merged.durationSeconds * 1000
@@ -288,8 +317,19 @@ class PlayerController(
     }
 
     fun setMaxHeight(height: Int) {
+        val before = _state.value
         _state.update { it.copy(maxHeight = height) }
-        controller?.let { applyTrackLimits(it, height, _state.value.audioOnly) }
+        val player = controller ?: return
+        applyTrackLimits(player, height, before.audioOnly)
+
+        // A file has one quality, so another quality means another file, picked up where this one is.
+        val details = before.details
+        val video = before.video
+        if (!fromFiles || details == null || video == null) return
+        if (details.files(height)?.video?.url == details.files(before.maxHeight)?.video?.url) return
+        val item = details.toMediaItem(video, height, preferFiles = before.shorts) ?: return
+        player.setMediaItem(item, player.currentPosition.coerceAtLeast(0))
+        player.prepare()
     }
 
     fun setAudioOnly(on: Boolean) {
@@ -334,9 +374,15 @@ class PlayerController(
         return connected
     }
 
+    /** The frame height that stands for a quality limit among the tracks on offer. */
+    private fun frameLimit(maxHeight: Int): Int = when {
+        maxHeight <= 0 -> Int.MAX_VALUE
+        else -> trackHeights.filterKeys { it <= maxHeight }.values.maxOrNull() ?: maxHeight
+    }
+
     private fun applyTrackLimits(player: Player, maxHeight: Int, audioOnly: Boolean) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(Int.MAX_VALUE, if (maxHeight > 0) maxHeight else Int.MAX_VALUE)
+            .setMaxVideoSize(Int.MAX_VALUE, frameLimit(maxHeight))
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
             // In a manifest with several audio tracks, the main one is the original sound.
             .setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN)
@@ -437,14 +483,10 @@ class PlayerController(
  */
 internal fun StreamDetails.toMediaItem(video: VideoItem, maxHeight: Int, preferFiles: Boolean = false): MediaItem? {
     val files = files(maxHeight)
-    // A manifest lists every dub, and the player cannot tell which one is the original. With
-    // files the choice was already made above.
-    val dubbed = audioStreams.any { it.kind != AudioKind.Only }
     val (uri, mimeType) = when {
-        (preferFiles || dubbed) && files?.video != null -> files.uri() to null
+        playsFromFiles(preferFiles) && files != null -> files.uri() to null
         !hlsUrl.isNullOrEmpty() -> Uri.parse(hlsUrl) to MimeTypes.APPLICATION_M3U8
         !dashUrl.isNullOrEmpty() -> Uri.parse(dashUrl) to MimeTypes.APPLICATION_MPD
-        files != null -> files.uri() to null
         else -> return null
     }
 
@@ -468,6 +510,20 @@ internal fun StreamDetails.toMediaItem(video: VideoItem, maxHeight: Int, preferF
         .setRequestMetadata(request)
         .build()
 }
+
+/**
+ * Whether this stream is played from plain files instead of a manifest. A manifest lists every
+ * dub and the player cannot tell which one is the original, so dubbed videos use files, where
+ * the choice is ours. So do Shorts ([preferFiles]) and streams that have no manifest.
+ */
+internal fun StreamDetails.playsFromFiles(preferFiles: Boolean): Boolean {
+    val dubbed = audioStreams.any { it.kind != AudioKind.Only }
+    val noManifest = hlsUrl.isNullOrEmpty() && dashUrl.isNullOrEmpty()
+    return ((preferFiles || dubbed) && videoStreams.isNotEmpty()) || (noManifest && files(0) != null)
+}
+
+/** The qualities there is a file for, best first. */
+internal fun StreamDetails.fileHeights(): List<Int> = videoStreams.map { it.height }.filter { it > 0 }.distinct().sortedDescending()
 
 /** The picture file and the sound file to play together. [audio] is null when the picture carries its own sound. */
 internal class StreamFiles(val video: StreamOption?, val audio: AudioOption?) {

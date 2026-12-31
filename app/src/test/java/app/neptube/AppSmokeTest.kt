@@ -75,6 +75,34 @@ class AppSmokeTest {
     }
 
     @Test
+    fun aTabTapLeavesAChannelOpenedOverHome() {
+        compose.setContent { NeptubeRoot(container, link = DeepLink.Channel("UC0000000000000000000000")) }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("Neptube").fetchSemanticsNodes().isEmpty())
+
+        tab("Discover").performClick()
+        compose.onNodeWithText("Neptube").assertIsDisplayed()
+        tab("Discover").assertIsSelected()
+    }
+
+    @Test
+    fun aTabTapLeavesAPageOpenedFromAnotherTab() {
+        compose.setContent { NeptubeRoot(container) }
+        tab("Library").performClick()
+        compose.onNodeWithText("Channels").performClick()
+        assertTrue(compose.onAllNodesWithText("Watch later").fetchSemanticsNodes().isEmpty())
+
+        // Its own tab goes back to the top of the library.
+        tab("Library").performClick()
+        compose.onNodeWithText("Watch later").assertIsDisplayed()
+
+        compose.onNodeWithText("Channels").performClick()
+        tab("Discover").performClick()
+        compose.onNodeWithText("Neptube").assertIsDisplayed()
+        tab("Discover").assertIsSelected()
+    }
+
+    @Test
     fun settingsOpensFromHome() {
         compose.setContent { NeptubeRoot(container) }
         compose.onNodeWithContentDescription("Settings").performClick()

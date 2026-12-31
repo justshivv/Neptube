@@ -167,6 +167,7 @@ fun VideoRow(
     onMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
     progress: Float = 0f,
+    showChannel: Boolean = true,
 ) {
     val colors = NeptubeTheme.colors
     Row(
@@ -177,10 +178,12 @@ fun VideoRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(top = 2.dp)) {
             Text(video.title, style = Type.BodyStrong, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(video.channelName, Modifier.padding(top = 4.dp), style = Type.Label, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showChannel) {
+                Text(video.channelName, Modifier.padding(top = 4.dp), style = Type.Label, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val meta = video.metaLine(includeChannel = false)
             if (meta.isNotEmpty()) {
-                Text(meta, style = Type.Label, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(meta, Modifier.padding(top = if (showChannel) 0.dp else 5.dp), style = Type.Label, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (onMore != null) {

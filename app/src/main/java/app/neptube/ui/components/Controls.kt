@@ -34,6 +34,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.unit.dp
 import app.neptube.ui.glass.pressScale
 import app.neptube.ui.theme.Motion
@@ -199,6 +205,57 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionLabel: Str
                 style = Type.BodyStrong,
                 color = colors.primaryText,
             )
+        }
+    }
+}
+
+/** The app's on/off switch. Display only: the row around it takes the tap. */
+@Composable
+fun NeptubeSwitch(checked: Boolean, enabled: Boolean = true) {
+    val colors = NeptubeTheme.colors
+    Switch(
+        checked = checked,
+        onCheckedChange = null,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = colors.primary,
+            checkedThumbColor = colors.onPrimary,
+            uncheckedTrackColor = colors.ink.copy(alpha = 0.10f),
+            uncheckedThumbColor = colors.muted,
+            uncheckedBorderColor = colors.ink.copy(alpha = 0.22f),
+        ),
+    )
+}
+
+/** One option of a pick-one list: its name, an optional note beside it, and a mark when it is the choice. */
+@Composable
+fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+    horizontalPadding: Dp = 24.dp,
+) {
+    val colors = NeptubeTheme.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .defaultMinSize(minHeight = 54.dp)
+            .padding(horizontal = horizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = Type.Headline, color = colors.ink)
+        if (note != null) Text(note, Modifier.padding(start = 10.dp), style = Type.Label, color = colors.muted)
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.size(24.dp).clip(CircleShape).then(
+                if (selected) Modifier.background(colors.primary) else Modifier.border(1.5.dp, colors.ink.copy(alpha = 0.22f), CircleShape),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = colors.onPrimary)
         }
     }
 }

@@ -43,6 +43,8 @@ import app.neptube.ui.screens.PlaylistScreen
 import app.neptube.ui.screens.SearchScreen
 import app.neptube.ui.screens.SearchState
 import app.neptube.ui.screens.SettingsScreen
+import app.neptube.ui.screens.SettingsPage
+import app.neptube.ui.screens.OptionsPage
 import app.neptube.ui.screens.SignInScreen
 import app.neptube.ui.screens.SignInStage
 import app.neptube.ui.screens.ShortsActions
@@ -330,6 +332,7 @@ class Screenshots {
                     SampleChannels[2].copy(description = "Long rides on small wheels. New film every other Sunday."),
                     "https://example.invalid/banner/2",
                     ListState(SampleVideos.map { it.copy(channelName = "Slow Roads") }, loading = false),
+                    sections = ChannelSection.entries,
                 ),
                 subscribed = false, {}, {}, {},
             )
@@ -341,7 +344,7 @@ class Screenshots {
             ChannelScreen(
                 ChannelState(
                     SampleChannels[2], "https://example.invalid/banner/2",
-                    hasShorts = true, section = ChannelSection.Shorts,
+                    sections = ChannelSection.entries, section = ChannelSection.Shorts,
                     shorts = ListState(SampleShorts, loading = false),
                 ),
                 subscribed = true, {}, {}, {},
@@ -392,11 +395,9 @@ class Screenshots {
     }
 
     @Test
-    @Config(qualifiers = "w412dp-h2500dp-420dpi")
     fun settings() = capture("settings") { SettingsScreen(Settings(), null, AccountUiState(), null) }
 
     @Test
-    @Config(qualifiers = "w412dp-h2500dp-420dpi")
     fun settingsLight() = capture("settings-light", ThemeMode.Light) {
         SettingsScreen(Settings(), GoogleProfile("Sample Viewer", "https://example.invalid/avatar/me"), AccountUiState(message = "Imported 42 channels."), null)
     }
@@ -452,6 +453,23 @@ class Screenshots {
 
     @Test fun playbackOptions() = capture("sheet-playback", wholeScreen = true) {
         WatchScreen(Playing, null, WatchExtras(), WatchActions(), fullscreen = false)
-        PlaybackOptionsSheet(Playing, {}, {}, {})
+        PlaybackOptionsSheet(Playing, {}, {}, {}, {})
+    }
+
+    @Test fun playbackQuality() = capture("sheet-quality", ThemeMode.Light, wholeScreen = true) {
+        WatchScreen(Playing, null, WatchExtras(), WatchActions(), fullscreen = false)
+        PlaybackOptionsSheet(Playing, {}, {}, {}, {}, startPage = OptionsPage.Quality)
+    }
+
+    @Test fun settingsPlayback() = capture("settings-playback") {
+        SettingsScreen(Settings(), null, AccountUiState(), null, startPage = SettingsPage.Playback)
+    }
+
+    @Test fun settingsAppearance() = capture("settings-appearance", ThemeMode.Light) {
+        SettingsScreen(Settings(), null, AccountUiState(), null, startPage = SettingsPage.Appearance)
+    }
+
+    @Test fun settingsSponsorBlock() = capture("settings-sponsorblock") {
+        SettingsScreen(Settings(), null, AccountUiState(), null, startPage = SettingsPage.SponsorBlock)
     }
 }

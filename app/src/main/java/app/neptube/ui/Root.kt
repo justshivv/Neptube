@@ -278,10 +278,15 @@ private fun Shell(
         progress = playerState.progress,
         darkChrome = onShorts,
         onSelectTab = { index ->
-            navController.navigate(TabDests[index]) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+            // A tab that is already underneath what is showing (Home under a channel opened from
+            // search, say) is returned to by going back to it. Navigating to it would save
+            // those pages and restore them at once, which looks like the tap did nothing.
+            if (!navController.popBackStack(TabDests[index], inclusive = false)) {
+                navController.navigate(TabDests[index]) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
         },
         onSearch = { navController.navigate(SearchDest) { launchSingleTop = true } },
@@ -568,6 +573,7 @@ private fun WatchHost(
             state = shown,
             onMaxHeight = container.player::setMaxHeight,
             onSpeed = container.player::setSpeed,
+            onAudioOnly = container.player::setAudioOnly,
             onDismiss = { showOptions = false },
         )
     }

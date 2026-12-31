@@ -17,6 +17,7 @@ import app.neptube.data.model.ShortsPage
 import app.neptube.data.model.StreamDetails
 import app.neptube.data.model.StreamOption
 import app.neptube.data.model.VideoItem
+import app.neptube.data.model.qualityTier
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -158,10 +159,23 @@ class YouTubeRepository(
         Paged(items, channelToken(tab, info.nextPage))
     }
 
+    /** Past and current live streams of a channel. Continue with [more]. */
+    suspend fun channelLive(details: ChannelDetails): Paged<FeedEntry> = channelTab(details.liveTab)
+
+    /** The playlists a channel has made. Continue with [more]. */
+    suspend fun channelPlaylists(details: ChannelDetails): Paged<FeedEntry> = channelTab(details.playlistsTab)
+
+    private suspend fun channelTab(handle: Any?): Paged<FeedEntry> = withContext(io) {
+        val tab = handle as? ListLinkHandler ?: return@withContext Paged(emptyList())
+        val info = ChannelTabInfo.getInfo(service, tab)
+        Paged(info.relatedItems.entries(), channelToken(tab, info.nextPage))
+    }
+
     suspend fun stream(videoId: String): StreamDetails = withContext(io) {
         val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
         val live = info.streamType == StreamType.LIVE_STREAM || info.streamType == StreamType.AUDIO_LIVE_STREAM
 
+        val uploadedAt = runCatching { info.uploadDate?.instant?.toEpochMilli() }.getOrNull()
         val video = VideoItem(
             id = videoId,
             title = info.name.orEmpty(),
@@ -171,8 +185,8 @@ class YouTubeRepository(
             channelAvatarUrl = info.uploaderAvatars.best(176),
             durationSeconds = info.duration,
             viewCount = info.viewCount,
-            uploadedText = info.textualUploadDate,
-            uploadedAtMillis = runCatching { info.uploadDate?.instant?.toEpochMilli() }.getOrNull(),
+            uploadedText = uploadLabel(info.textualUploadDate, uploadedAt),
+            uploadedAtMillis = uploadedAt,
             isLive = live,
         )
 
@@ -181,7 +195,11 @@ class YouTubeRepository(
             .map {
                 StreamOption(
                     url = it.content,
-                    height = it.height.takeIf { h -> h > 0 } ?: it.resolution.takeWhile(Char::isDigit).toIntOrNull() ?: 0,
+                    height = when {
+                        it.width > 0 && it.height > 0 -> qualityTier(it.width, it.height)
+                        it.height > 0 -> it.height
+                        else -> it.resolution.takeWhile(Char::isDigit).toIntOrNull() ?: 0
+                    },
                     fps = it.fps,
                     mimeType = it.format?.mimeType ?: "video/mp4",
                     codec = it.codec,
@@ -251,6 +269,8 @@ class YouTubeRepository(
             videos = videos,
             videosTab = videosTab,
             shortsTab = info.tabs.firstOrNull { ChannelTabs.SHORTS in it.contentFilters },
+            liveTab = info.tabs.firstOrNull { ChannelTabs.LIVESTREAMS in it.contentFilters },
+            playlistsTab = info.tabs.firstOrNull { ChannelTabs.PLAYLISTS in it.contentFilters },
         )
     }
 

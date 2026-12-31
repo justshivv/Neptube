@@ -38,7 +38,7 @@ This is a first version and it has not been run on a real phone yet. It was buil
 environment without an emulator. What has been checked:
 
 - It compiles, passes Android lint, and builds debug and minified release APKs.
-- 57 unit and UI tests pass, including screenshot tests of every screen in both themes.
+- 66 unit and UI tests pass, including screenshot tests of every screen in both themes.
 - Search, trending, channel pages, the Shorts feed and channel Shorts were checked against
   live YouTube.
 
