@@ -54,8 +54,8 @@ class AppSmokeTest {
     @Test
     fun tabsSearchAndSettingsOpen() {
         compose.setContent { NeptubeRoot(container) }
-        // The tab label and the page title.
-        assertEquals(2, compose.onAllNodesWithText("Discover").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Neptube").assertIsDisplayed()
+        tab("Discover").assertIsSelected()
 
         tab("Library").performClick()
         compose.onNodeWithText("History").assertIsDisplayed()

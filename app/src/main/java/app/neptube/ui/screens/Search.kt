@@ -343,7 +343,7 @@ private fun SearchResults(
                             onChannelClick = entry.video.channelId?.let { id -> { nav.openChannel(id) } },
                             onMore = { nav.videoMenu(entry.video) },
                             modifier = Modifier.padding(vertical = 8.dp),
-                            edgeToEdge = compact,
+                            snug = compact,
                         )
                         is FeedEntry.Channel -> ChannelRow(entry.channel, { nav.openChannel(entry.channel.id) })
                         is FeedEntry.Playlist -> PlaylistRow(entry.playlist, { nav.openPlaylist(entry.playlist.id, entry.playlist.title, false) })

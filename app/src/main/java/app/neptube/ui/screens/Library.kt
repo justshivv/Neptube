@@ -1,5 +1,7 @@
 package app.neptube.ui.screens
 
+import app.neptube.ui.components.TabScaffold
+import app.neptube.ui.components.AppBarAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +46,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.neptube.ui.glass.pressScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -132,22 +138,35 @@ fun LibraryScreen(state: LibraryState, onCreatePlaylist: (String) -> Unit) {
     val nav = LocalNav.current
     var naming by rememberSaveable { mutableStateOf(false) }
 
-    GlassScaffold(
-        topBar = { GlassIconButton(Icons.Rounded.Settings, "Settings", nav.openSettings, Modifier.align(Alignment.CenterEnd)) },
+    TabScaffold(
+        title = "Library",
+        actions = { AppBarAction(Icons.Rounded.Settings, "Settings", nav.openSettings) },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            item("title") { ScreenTitle("Library") }
 
-            item("history") {
-                SectionHeader(
-                    "History",
-                    Modifier.padding(top = 20.dp),
-                    actionLabel = if (state.history.isNotEmpty()) "See all" else null,
-                    onAction = nav.openHistory,
-                )
-                if (state.history.isEmpty()) {
-                    Hint("Videos you watch will show up here so you can pick up where you left off.")
-                } else {
+            // The three places people come here for, one tap each.
+            item("shortcuts") {
+                val watchLater = state.playlists.firstOrNull { it.watchLater }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShortcutTile(Icons.Rounded.History, "History", if (state.history.isEmpty()) "Nothing yet" else "Recent", nav.openHistory)
+                    ShortcutTile(
+                        Icons.Rounded.Schedule,
+                        "Watch later",
+                        countLabel(watchLater?.videoCount ?: 0),
+                        onClick = { watchLater?.let { nav.openLocalPlaylist(it.id) } },
+                    )
+                    ShortcutTile(
+                        Icons.Rounded.Subscriptions,
+                        "Channels",
+                        if (state.channelCount == 0) "None yet" else "${state.channelCount} subscribed",
+                        nav.openChannels,
+                    )
+                }
+            }
+
+            if (state.history.isNotEmpty()) {
+                item("history") {
+                    SectionHeader("Continue watching", Modifier.padding(top = 22.dp), actionLabel = "See all", onAction = nav.openHistory)
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(state.history, key = { it.video.id }) { entry ->
                             HistoryCard(entry, { nav.playVideo(entry.video, emptyList()) })
@@ -157,11 +176,15 @@ fun LibraryScreen(state: LibraryState, onCreatePlaylist: (String) -> Unit) {
             }
 
             item("playlists-header") {
-                SectionHeader("Playlists", Modifier.padding(top = 20.dp), actionLabel = "New", onAction = { naming = true })
+                SectionHeader("Playlists", Modifier.padding(top = 22.dp), actionLabel = "New", onAction = { naming = true })
             }
-            items(state.playlists, key = { "local:${it.id}" }) { playlist ->
+            val ownPlaylists = state.playlists.filterNot { it.watchLater }
+            if (ownPlaylists.isEmpty()) {
+                item("playlists-empty") { Hint("Save videos into playlists of your own. They stay on this phone.") }
+            }
+            items(ownPlaylists, key = { "local:${it.id}" }) { playlist ->
                 LibraryRow(
-                    icon = if (playlist.watchLater) Icons.Rounded.Schedule else Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                     title = playlist.name,
                     subtitle = countLabel(playlist.videoCount),
                     coverUrl = playlist.coverUrl,
@@ -170,18 +193,7 @@ fun LibraryScreen(state: LibraryState, onCreatePlaylist: (String) -> Unit) {
                 )
             }
 
-            item("channels") {
-                SectionHeader("Subscriptions", Modifier.padding(top = 20.dp))
-                LibraryRow(
-                    icon = Icons.Rounded.Subscriptions,
-                    title = "Channels",
-                    subtitle = if (state.channelCount == 0) "No subscriptions yet" else "${state.channelCount} subscribed on this device",
-                    coverUrl = null,
-                    onClick = nav.openChannels,
-                )
-            }
-
-            item("account-header") { SectionHeader("YouTube account", Modifier.padding(top = 20.dp)) }
+            item("account-header") { SectionHeader("YouTube account", Modifier.padding(top = 22.dp)) }
             if (state.account == null) {
                 item("account-connect") {
                     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -221,6 +233,28 @@ private fun countLabel(count: Int) = when (count) {
 @Composable
 private fun Hint(text: String, padded: Boolean = true) {
     Text(text, Modifier.padding(horizontal = if (padded) 16.dp else 0.dp), style = Type.Body, color = NeptubeTheme.colors.muted)
+}
+
+/** A square-ish shortcut at the top of the library: icon, name, and one line about what is inside. */
+@Composable
+private fun RowScope.ShortcutTile(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    val colors = NeptubeTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        Modifier
+            .weight(1f)
+            .pressScale(interaction, pressedScale = 0.96f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.ink.copy(alpha = 0.06f))
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(14.dp),
+    ) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(colors.ink.copy(alpha = 0.09f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = colors.ink)
+        }
+        Text(title, Modifier.padding(top = 14.dp), style = Type.BodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, Modifier.padding(top = 3.dp), style = Type.Label, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable

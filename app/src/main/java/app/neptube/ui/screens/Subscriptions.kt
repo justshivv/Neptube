@@ -1,5 +1,8 @@
 package app.neptube.ui.screens
 
+import androidx.compose.material.icons.rounded.Tune
+import app.neptube.ui.components.TabScaffold
+import app.neptube.ui.components.AppBarAction
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -103,8 +106,12 @@ fun SubscriptionsRoute() {
 @Composable
 fun SubscriptionsScreen(state: SubscriptionsState, onRefresh: () -> Unit) {
     val nav = LocalNav.current
-    GlassScaffold(
-        topBar = { GlassIconButton(Icons.Rounded.Settings, "Settings", nav.openSettings, Modifier.align(Alignment.CenterEnd)) },
+    TabScaffold(
+        title = "Subscriptions",
+        actions = {
+            if (state.channels.isNotEmpty()) AppBarAction(Icons.Rounded.Tune, "Manage channels", nav.openChannels)
+            AppBarAction(Icons.Rounded.Settings, "Settings", nav.openSettings)
+        },
     ) { padding ->
         VideoGrid(
             state = if (state.channels.isEmpty()) state.feed.copy(loading = false, items = emptyList()) else state.feed,
@@ -132,19 +139,8 @@ fun SubscriptionsScreen(state: SubscriptionsState, onRefresh: () -> Unit) {
                 }
             },
         ) {
-            fullWidth("title") {
-                Column {
-                    ScreenTitle("Subscriptions")
-                    if (state.channels.isNotEmpty()) {
-                        SectionHeader(
-                            "${state.channels.size} ${if (state.channels.size == 1) "channel" else "channels"}",
-                            Modifier.padding(top = 8.dp),
-                            actionLabel = "Manage",
-                            onAction = nav.openChannels,
-                        )
-                        ChannelStrip(state.channels, nav.openChannel)
-                    }
-                }
+            if (state.channels.isNotEmpty()) {
+                fullWidth("channels") { ChannelStrip(state.channels, nav.openChannel) }
             }
         }
     }

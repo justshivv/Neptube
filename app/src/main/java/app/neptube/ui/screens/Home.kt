@@ -1,5 +1,7 @@
 package app.neptube.ui.screens
 
+import app.neptube.ui.components.TabScaffold
+import app.neptube.ui.components.AppBarAction
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -171,8 +173,11 @@ fun HomeScreen(
     val gridState = rememberLazyGridState()
     LaunchedEffect(topic) { gridState.scrollToItem(0) }
 
-    GlassScaffold(
-        topBar = { GlassIconButton(Icons.Rounded.Settings, "Settings", nav.openSettings, Modifier.align(Alignment.CenterEnd)) },
+    TabScaffold(
+        title = "Neptube",
+        actions = { AppBarAction(Icons.Rounded.Settings, "Settings", nav.openSettings) },
+        // The topics stay attached to the bar, so they are always one tap away.
+        strip = { ChipRow(topics, topic, { it.label }, onSelectTopic) },
     ) { padding ->
         VideoGrid(
             state = state,
@@ -181,13 +186,6 @@ fun HomeScreen(
             gridState = gridState,
             onLoadMore = onLoadMore,
             onRefresh = onRefresh,
-        ) {
-            fullWidth("title") {
-                Column {
-                    ScreenTitle(if (topic == ForYouTopic) "For you" else "Discover")
-                    ChipRow(topics, topic, { it.label }, onSelectTopic, Modifier.padding(top = 16.dp))
-                }
-            }
-        }
+        )
     }
 }

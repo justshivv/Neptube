@@ -26,8 +26,13 @@ bounces.
   and things that are switched on.
 - Flat colour only. No gradient washes, glows or colour pools behind content. The one
   exception is the dark fade over video that keeps player controls and captions readable.
-- Edge to edge on phones: feed artwork is full width and square-cornered, in one column.
-  Wider windows get a grid of rounded cards.
+- Feeds are rounded cards with a little margin: one column on phones, a grid on wider windows.
+- Each tab has a compact frosted app bar with its name and actions. Home's topics are attached
+  to the bar. No large page titles.
+- The watch page groups things into panels: the channel with its Subscribe button, then one
+  row of action tiles that all fit on screen, then description and comments. Up next is a
+  dense list of rows.
+- The library opens with three shortcut tiles (History, Watch later, Channels).
 - Glass is for chrome that floats over content: top bar buttons and action pills. Content
   itself sits on quiet panels or directly on the background.
 - The dock is one full-width frosted bar fixed to the bottom edge. Swiping up through a feed

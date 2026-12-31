@@ -193,14 +193,13 @@ fun SettingsScreen(settings: Settings, profile: GoogleProfile?, account: Account
     val nav = LocalNav.current
     var confirmClearHistory by remember { mutableStateOf(false) }
 
-    GlassScaffold(topBar = { DetailTopBar(nav.back) }) { padding ->
+    GlassScaffold(topBar = { DetailTopBar(nav.back, "Settings") }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = padding,
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
-            item("title") { ScreenTitle("Settings", Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) }
 
             item("account") { AccountPanel(profile, account, actions) }
 

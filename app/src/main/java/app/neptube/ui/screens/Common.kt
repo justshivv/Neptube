@@ -133,17 +133,17 @@ fun VideoGrid(
 
     val grid = @Composable {
         LazyVerticalGrid(
-            // Phones get one column of full-bleed artwork; wider windows get a grid of cards.
+            // Phones get one column of cards; wider windows get a grid.
             columns = if (compact) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 320.dp),
             state = gridState,
             contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 22.dp else 24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             header()
             when {
                 state.loading && state.items.isEmpty() ->
-                    items(6, contentType = { "skeleton" }) { VideoCardSkeleton(edgeToEdge = compact) }
+                    items(6, contentType = { "skeleton" }) { VideoCardSkeleton(snug = compact) }
 
                 state.error != null && state.items.isEmpty() ->
                     item(span = { GridItemSpan(maxLineSpan) }) { ErrorState(state.error, onRetry) }
@@ -160,7 +160,7 @@ fun VideoGrid(
                             onMore = { nav.videoMenu(video) },
                             modifier = Modifier.animateItem(),
                             showAvatar = showAvatars,
-                            edgeToEdge = compact,
+                            snug = compact,
                         )
                     }
                     if (state.loadingMore) {

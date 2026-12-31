@@ -26,8 +26,8 @@ The screenshots come from the test suite and use made-up sample data.
 - Background audio, an audio-only mode and picture-in-picture.
 - Optional sign-in for your own "For you" home feed, subscriptions, playlists and liked videos,
   read through YouTube's InnerTube API.
-- A plain black or white interface with full-width artwork, and glass buttons that refract
-  what is behind them. The dock is a frosted bar that lifts into a floating glass pill as you
+- A plain black or white interface with rounded video cards, a compact app bar, and glass
+  buttons that refract what is behind them. The dock is a frosted bar that lifts into a floating glass pill as you
   scroll down a feed and settles back when you scroll up.
 - Plays a video's original audio track when it also has dubbed ones.
 - Opens youtube.com and youtu.be links, including links shared from other apps.

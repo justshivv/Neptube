@@ -106,6 +106,55 @@ fun GlassScaffold(
     }
 }
 
+val AppBarHeight = 54.dp
+val AppBarStripHeight = 52.dp
+
+/**
+ * A tab's screen: a frosted app bar fixed to the top with the page name and its actions, an
+ * optional [strip] of filters attached beneath it, and content that scrolls underneath both.
+ */
+@Composable
+fun TabScaffold(
+    title: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    strip: (@Composable () -> Unit)? = null,
+    content: @Composable BoxScope.(PaddingValues) -> Unit,
+) {
+    val colors = NeptubeTheme.colors
+    val backdrop = rememberLayerBackdrop()
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val barHeight = statusBar + AppBarHeight + if (strip != null) AppBarStripHeight else 0.dp
+    val padding = PaddingValues(top = barHeight + 14.dp, bottom = LocalBottomChromeHeight.current + 16.dp)
+
+    Box(modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(colors.background).layerBackdrop(backdrop)) { content(padding) }
+        CompositionLocalProvider(LocalBackdrop provides backdrop) {
+            MorphingGlass(lift = 0f, cornerRadius = 0.dp, modifier = Modifier.fillMaxWidth().height(barHeight)) {
+                Column(Modifier.fillMaxWidth().padding(top = statusBar)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(AppBarHeight).padding(start = 16.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(title, Modifier.weight(1f), style = Type.Title, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        actions()
+                    }
+                    if (strip != null) Box(Modifier.fillMaxWidth().height(AppBarStripHeight), contentAlignment = Alignment.CenterStart) { strip() }
+                }
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.hairline))
+            }
+        }
+    }
+}
+
+/** A plain icon in the app bar. */
+@Composable
+fun AppBarAction(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(46.dp)) {
+        Icon(icon, description, Modifier.size(24.dp), tint = NeptubeTheme.colors.ink)
+    }
+}
+
 /** Back button on the left, optional title pill, actions on the right. For pushed screens. */
 @Composable
 fun BoxScope.DetailTopBar(onBack: () -> Unit, title: String? = null, actions: @Composable RowScope.() -> Unit = {}) {

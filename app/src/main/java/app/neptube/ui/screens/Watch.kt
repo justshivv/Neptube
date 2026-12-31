@@ -62,6 +62,14 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.neptube.ui.glass.pressScale
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import app.neptube.data.model.Comment
@@ -185,7 +193,6 @@ fun WatchScreen(
 @Composable
 private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: WatchActions) {
     val nav = LocalNav.current
-    val compact = isCompactWidth()
     val colors = NeptubeTheme.colors
     val video = state.video ?: return
     val details = state.details
@@ -204,21 +211,28 @@ private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: Wat
                 } else {
                     Text(video.title, style = Type.VideoTitle, color = colors.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
-                val meta = video.metaLine(includeChannel = false)
+                val likes = details?.likeCount ?: -1
+                val meta = listOfNotNull(
+                    video.metaLine(includeChannel = false).takeIf { it.isNotEmpty() },
+                    if (likes >= 0) "${formatCount(likes)} likes" else null,
+                ).joinToString(" · ")
                 if (meta.isNotEmpty()) Text(meta, Modifier.padding(top = 6.dp), style = Type.Label, color = colors.muted)
             }
         }
 
+        // The channel has its own panel: tap it for the channel page, or subscribe from here.
         item("channel") {
             Row(
                 Modifier
+                    .padding(start = 12.dp, end = 12.dp, top = 14.dp)
                     .fillMaxWidth()
-                    .padding(top = 8.dp)
+                    .clip(WatchPanelShape)
+                    .background(colors.ink.copy(alpha = 0.06f))
                     .clickable(enabled = video.channelId != null, onClickLabel = "Open channel") {
                         actions.stage.collapse()
                         video.channelId?.let(nav.openChannel)
                     }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Avatar(video.channelAvatarUrl, video.channelName, size = 44.dp)
@@ -231,33 +245,17 @@ private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: Wat
             }
         }
 
+        // Everything you can do with the video, as one row of tiles that all fit on screen.
         item("actions") {
-            LazyRow(
-                Modifier.padding(top = 8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val likes = details?.likeCount ?: -1
-                if (likes >= 0) item("likes") { LikeCount(likes) }
-                item("later") {
-                    GlassPill(
-                        if (extras.inWatchLater) "Saved for later" else "Watch later",
-                        actions.toggleWatchLater,
-                        icon = Icons.Rounded.Schedule,
-                        active = extras.inWatchLater,
-                    )
-                }
-                item("save") { GlassPill("Save", actions.save, icon = Icons.AutoMirrored.Rounded.PlaylistAdd) }
-                item("audio") {
-                    GlassPill(
-                        if (state.audioOnly) "Audio only on" else "Audio only",
-                        actions.toggleAudioOnly,
-                        icon = Icons.Rounded.Headphones,
-                        active = state.audioOnly,
-                    )
-                }
-                if (extras.pipAvailable) item("pip") { GlassPill("Pop out", actions.enterPip, icon = Icons.Rounded.PictureInPictureAlt) }
-                item("share") { GlassPill("Share", actions.share, icon = Icons.Rounded.Share) }
+                ActionTile(Icons.Rounded.Schedule, if (extras.inWatchLater) "Saved" else "Later", actions.toggleWatchLater, active = extras.inWatchLater, description = "Watch later")
+                ActionTile(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save", actions.save, description = "Save to a playlist")
+                ActionTile(Icons.Rounded.Headphones, "Audio", actions.toggleAudioOnly, active = state.audioOnly, description = "Audio only")
+                if (extras.pipAvailable) ActionTile(Icons.Rounded.PictureInPictureAlt, "Pop out", actions.enterPip)
+                ActionTile(Icons.Rounded.Share, "Share", actions.share)
             }
         }
 
@@ -285,23 +283,13 @@ private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: Wat
         item("up-next-header") { SectionHeader("Up next", Modifier.padding(top = 8.dp)) }
         if (details == null && state.error == null) {
             items(4, key = { "related-skeleton-$it" }) {
-                if (compact) VideoCardSkeleton(Modifier.padding(bottom = 16.dp), edgeToEdge = true) else VideoRowSkeleton()
+                VideoRowSkeleton()
             }
         }
         items(details?.related.orEmpty(), key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
-                is FeedEntry.Video -> if (compact) {
-                    VideoCard(
-                        video = entry.video,
-                        onClick = { nav.playVideo(entry.video, state.queue) },
-                        onChannelClick = null,
-                        onMore = { nav.videoMenu(entry.video) },
-                        modifier = Modifier.padding(bottom = 16.dp),
-                        edgeToEdge = true,
-                    )
-                } else {
+                is FeedEntry.Video ->
                     VideoRow(entry.video, { nav.playVideo(entry.video, state.queue) }, { nav.videoMenu(entry.video) })
-                }
                 is FeedEntry.Channel -> ChannelRow(entry.channel, {
                     actions.stage.collapse()
                     nav.openChannel(entry.channel.id)
@@ -315,15 +303,37 @@ private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: Wat
     }
 }
 
+private val WatchPanelShape = RoundedCornerShape(22.dp)
+
+/** One action under the video: an icon over a short label. Tinted while it is switched on. */
 @Composable
-private fun LikeCount(likes: Long) {
+private fun RowScope.ActionTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    description: String = label,
+) {
     val colors = NeptubeTheme.colors
-    Row(
-        Modifier.height(44.dp).clip(CircleShape).background(colors.ink.copy(alpha = 0.07f)).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(
+        if (active) colors.accent.copy(alpha = if (colors.isDark) 0.24f else 0.4f) else colors.ink.copy(alpha = 0.06f),
+        Motion.standard(),
+        label = "tile",
+    )
+    Column(
+        Modifier
+            .weight(1f)
+            .pressScale(interaction, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(18.dp))
+            .background(fill)
+            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = description, onClick = onClick)
+            .semantics { if (active) stateDescription = "On" }
+            .padding(vertical = 12.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Rounded.ThumbUp, "Likes", Modifier.size(18.dp), tint = colors.muted)
-        Text(formatCount(likes), Modifier.padding(start = 8.dp), style = Type.BodyStrong, color = colors.ink)
+        Icon(icon, null, Modifier.size(24.dp), tint = colors.ink)
+        Text(label, Modifier.padding(top = 6.dp), style = Type.Caption, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
