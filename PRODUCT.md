@@ -30,7 +30,8 @@ bounces.
   Wider windows get a grid of rounded cards.
 - Glass is for chrome that floats over content: top bar buttons and action pills. Content
   itself sits on quiet panels or directly on the background.
-- The dock is one full-width frosted bar fixed to the bottom edge. It holds the tabs and,
+- The dock is one full-width frosted bar fixed to the bottom edge. Swiping up through a feed
+  lifts it into a floating glass pill; swiping down settles it again. It holds the tabs and,
   when something is playing, the mini player as a row above them. The highlight covers the
   whole selected tab, icon and label. Over video the dock is solid black.
 - Shorts are video from the status bar to the dock, with bare icons and text on top.
@@ -39,6 +40,8 @@ bounces.
   uploader wrote (video titles, comments, descriptions).
 - Body text contrast is at least 4.5:1 in both themes.
 - No side-stripe borders, gradient text, eyebrow labels or cards inside cards.
+- Pages move sideways: deeper comes in from the right, back leaves to the right and follows
+  the finger on a back swipe. Tabs only fade.
 - Native screens everywhere. The only web page is Google's sign-in form.
 
 ## Not this

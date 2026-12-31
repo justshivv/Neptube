@@ -205,8 +205,15 @@ class Screenshots {
     }
 
     @Composable
-    private fun Framed(tab: Int, mini: VideoItem? = SampleVideos[3], showTabs: Boolean = true, darkChrome: Boolean = false, content: @Composable () -> Unit) {
-        AppFrame(tab, showTabs, mini, isPlaying = true, progress = 0.4f, {}, {}, {}, {}, {}, darkChrome = darkChrome, content = content)
+    private fun Framed(
+        tab: Int,
+        mini: VideoItem? = SampleVideos[3],
+        showTabs: Boolean = true,
+        darkChrome: Boolean = false,
+        pilled: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
+        AppFrame(tab, showTabs, mini, isPlaying = true, progress = 0.4f, {}, {}, {}, {}, {}, darkChrome = darkChrome, startPilled = pilled, content = content)
     }
 
     @Composable
@@ -214,6 +221,11 @@ class Screenshots {
         HomeScreen(state, DiscoverTopics[2], DiscoverTopics, {}, {}, {}, {})
 
     @Test fun home() = capture("home") { Framed(0) { Home() } }
+
+    /** The dock as it looks after swiping up through the feed. */
+    @Test fun homeScrolled() = capture("home-scrolled") { Framed(0, mini = null, pilled = true) { Home() } }
+
+    @Test fun homeScrolledPlaying() = capture("home-scrolled-playing", ThemeMode.Light) { Framed(0, pilled = true) { Home() } }
 
     @Test fun homeLight() = capture("home-light", ThemeMode.Light) { Framed(0) { Home() } }
 

@@ -83,7 +83,22 @@ data class AudioOption(
     val mimeType: String,
     val codec: String?,
     val bitrate: Int,
+    /** What this track is when a video carries several: the original sound, or a dub or description. */
+    val kind: AudioKind = AudioKind.Only,
+    /** Language tag of the track, when YouTube says. */
+    val language: String? = null,
 )
+
+enum class AudioKind {
+    /** The sound the video was made with. */
+    Original,
+
+    /** The video has one track and YouTube does not label it. */
+    Only,
+
+    /** A dub, an audio description or another alternative to the original. */
+    Alternative,
+}
 
 @Immutable
 data class CaptionTrack(val url: String, val languageTag: String, val label: String, val mimeType: String)

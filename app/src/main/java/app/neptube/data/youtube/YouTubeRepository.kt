@@ -1,5 +1,7 @@
 package app.neptube.data.youtube
 
+import app.neptube.data.model.AudioKind
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import app.neptube.data.model.AudioOption
 import app.neptube.data.model.CaptionTrack
 import app.neptube.data.model.ChannelDetails
@@ -195,6 +197,12 @@ class YouTubeRepository(
                     mimeType = it.format?.mimeType ?: "audio/mp4",
                     codec = it.codec,
                     bitrate = it.averageBitrate.takeIf { b -> b > 0 } ?: it.bitrate,
+                    kind = when (it.audioTrackType) {
+                        null -> AudioKind.Only
+                        AudioTrackType.ORIGINAL -> AudioKind.Original
+                        else -> AudioKind.Alternative
+                    },
+                    language = it.audioLocale?.toLanguageTag(),
                 )
             }
         val captions = info.subtitles.filter { it.isUrl }.map {

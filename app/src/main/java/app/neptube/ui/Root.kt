@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -63,6 +62,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.width
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -290,10 +302,28 @@ private fun Shell(
         NavHost(
             navController = navController,
             startDestination = HomeDest,
-            enterTransition = { fadeIn(Motion.standard()) + scaleIn(Motion.standard(Motion.Slow), initialScale = 0.975f) },
-            exitTransition = { fadeOut(Motion.standard(Motion.Quick)) },
-            popEnterTransition = { fadeIn(Motion.standard()) },
-            popExitTransition = { fadeOut(Motion.standard(Motion.Quick)) },
+            // Going deeper, the new page comes in from the right over the old one. Going back, the
+            // page being left slides off to the right and shrinks a little while the one beneath
+            // moves in from the left; a back swipe drives the same motion with the finger.
+            // Switching between tabs is not a move in either direction, so it only fades.
+            enterTransition = {
+                if (betweenTabs()) fadeIn(Motion.standard())
+                else slideInHorizontally(Motion.standard(PageMs)) { it / 5 } + fadeIn(Motion.standard())
+            },
+            exitTransition = {
+                if (betweenTabs()) fadeOut(Motion.standard(Motion.Quick))
+                else slideOutHorizontally(Motion.standard(PageMs)) { -it / 10 } + fadeOut(Motion.standard(Motion.Quick))
+            },
+            popEnterTransition = {
+                if (betweenTabs()) fadeIn(Motion.standard())
+                else slideInHorizontally(Motion.standard(PageMs)) { -it / 10 } + fadeIn(Motion.standard())
+            },
+            popExitTransition = {
+                if (betweenTabs()) fadeOut(Motion.standard(Motion.Quick))
+                else slideOutHorizontally(Motion.standard(PageMs)) { it / 3 } +
+                    scaleOut(Motion.standard(PageMs), targetScale = 0.94f) +
+                    fadeOut(Motion.standard())
+            },
         ) {
             composable<HomeDest> { HomeRoute() }
             composable<SubscriptionsDest> { SubscriptionsRoute() }
@@ -334,18 +364,46 @@ fun AppFrame(
     overlay: @Composable BoxScope.() -> Unit = {},
     /** A solid black dock whatever the theme, for when the page is video. */
     darkChrome: Boolean = false,
+    /** Start with the dock lifted into its pill, as it is after scrolling down a feed. */
+    startPilled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = NeptubeTheme.colors
     val showMini = miniVideo != null
     val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val chromeHeight = systemBottom +
+    // Room for the dock in either of its shapes, so lists do not jump when it changes.
+    val chromeHeight = systemBottom + DockPillGap +
         (if (showTabs) TabBarHeight else 0.dp) +
         (if (showMini) MiniPlayerHeight else 0.dp)
 
+    // Swiping up through a feed lifts the dock into a floating pill, out of the way of what is
+    // being read. Swiping back down settles it against the bottom edge again.
+    var pilled by remember { mutableStateOf(startPilled) }
+    val flip = with(LocalDensity.current) { 14.dp.toPx() }
+    val scrollWatcher = remember(flip) {
+        object : NestedScrollConnection {
+            private var travelled = 0f
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy != 0f) {
+                    // Count distance in one direction; turning round starts the count again.
+                    if ((dy < 0f) != (travelled < 0f)) travelled = 0f
+                    travelled += dy
+                    if (travelled < -flip) pilled = true else if (travelled > flip) pilled = false
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    // A new tab starts at the top of its page, so the dock starts settled.
+    LaunchedEffect(selectedTab, showTabs) { if (!startPilled) pilled = false }
+    val pill by animateFloatAsState(if (pilled && !darkChrome) 1f else 0f, Motion.liquid(), label = "dockPill")
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+
     Box(Modifier.fillMaxSize().background(colors.background)) {
         val backdrop = rememberLayerBackdrop()
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).nestedScroll(scrollWatcher)) {
             CompositionLocalProvider(LocalBottomChromeHeight provides chromeHeight, content = content)
         }
 
@@ -359,7 +417,16 @@ fun AppFrame(
                 enter = slideInVertically(Motion.liquid()) { it },
                 exit = slideOutVertically(Motion.standard(Motion.Quick)) { it },
             ) {
-                DockSurface(solid = darkChrome) {
+                // Docked it spans the window and runs behind the gesture area. As a pill it pulls
+                // in from the sides, floats above the gesture area, and stops growing on tablets.
+                val pillWidth = minOf(windowWidth - DockPillInset * 2, 560.dp)
+                DockSurface(
+                    solid = darkChrome,
+                    pill = pill,
+                    modifier = Modifier
+                        .padding(bottom = (systemBottom + DockPillGap) * pill)
+                        .width(windowWidth + (pillWidth - windowWidth) * pill),
+                ) {
                     AnimatedVisibility(
                         visible = showMini,
                         enter = fadeIn(Motion.standard()) + expandVertically(Motion.liquid()),
@@ -375,10 +442,10 @@ fun AppFrame(
                         enter = fadeIn(Motion.standard()) + expandVertically(Motion.liquid()),
                         exit = fadeOut(Motion.standard(Motion.Quick)) + shrinkVertically(Motion.standard(Motion.Quick)),
                     ) {
-                        TabBar(Tabs, selectedTab, onSelectTab, onSearch)
+                        TabBar(Tabs, selectedTab, onSelectTab, onSearch, pill = pill)
                     }
                     // The bar's own colour carries on behind the system gesture area.
-                    Spacer(Modifier.height(systemBottom))
+                    Spacer(Modifier.height(systemBottom * (1f - pill)))
                 }
             }
         }
@@ -386,6 +453,16 @@ fun AppFrame(
         overlay()
     }
 }
+
+private const val PageMs = 320
+
+private fun NavBackStackEntry.isTab() = TabDests.any { destination.hasRoute(it::class) }
+
+/** True when a transition runs from one tab to another, not into or out of a pushed page. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs() = initialState.isTab() && targetState.isTab()
+
+private val DockPillInset = 16.dp
+private val DockPillGap = 8.dp
 
 /** Binds the watch page to the library, comments and the sheets it can open. */
 @Composable

@@ -1,5 +1,6 @@
 package app.neptube.player
 
+import app.neptube.data.model.AudioKind
 import app.neptube.data.model.AudioOption
 import app.neptube.data.model.StreamOption
 import kotlinx.coroutines.coroutineScope
@@ -337,6 +338,8 @@ class PlayerController(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, if (maxHeight > 0) maxHeight else Int.MAX_VALUE)
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+            // In a manifest with several audio tracks, the main one is the original sound.
+            .setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN)
             .build()
     }
 
@@ -434,8 +437,11 @@ class PlayerController(
  */
 internal fun StreamDetails.toMediaItem(video: VideoItem, maxHeight: Int, preferFiles: Boolean = false): MediaItem? {
     val files = files(maxHeight)
+    // A manifest lists every dub, and the player cannot tell which one is the original. With
+    // files the choice was already made above.
+    val dubbed = audioStreams.any { it.kind != AudioKind.Only }
     val (uri, mimeType) = when {
-        preferFiles && files?.video != null -> files.uri() to null
+        (preferFiles || dubbed) && files?.video != null -> files.uri() to null
         !hlsUrl.isNullOrEmpty() -> Uri.parse(hlsUrl) to MimeTypes.APPLICATION_M3U8
         !dashUrl.isNullOrEmpty() -> Uri.parse(dashUrl) to MimeTypes.APPLICATION_MPD
         files != null -> files.uri() to null
@@ -486,7 +492,11 @@ internal fun StreamDetails.files(maxHeight: Int): StreamFiles? {
         .filter { it.height <= limit }
         .ifEmpty { videoStreams }
         .maxWithOrNull(compareBy({ it.height }, { it.codec?.startsWith("avc") == true }, { it.bitrate }))
-    val sound = audioStreams.maxWithOrNull(compareBy({ it.mimeType.contains("mp4") }, { it.bitrate }))
+    // Some videos carry dubbed tracks next to the original. The original always wins; a dub
+    // is only played when nothing else exists.
+    val sound = audioStreams.maxWithOrNull(
+        compareBy({ it.kind != AudioKind.Alternative }, { it.kind == AudioKind.Original }, { it.mimeType.contains("mp4") }, { it.bitrate }),
+    )
     return when {
         picture == null && sound == null -> null
         picture != null && !picture.videoOnly -> StreamFiles(picture, null)

@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import app.neptube.ui.theme.Motion
 import app.neptube.ui.theme.NeptubeTheme
@@ -73,27 +75,13 @@ fun GlassSurface(
     shape: CornerBasedShape = CircleShape,
     tint: Color = Color.Unspecified,
     blurRadius: Dp = 10.dp,
-    /** A bar fixed to a screen edge: frosted, without the lens, rim or shadow of a floating piece. */
-    flat: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = NeptubeTheme.colors
     val backdrop = LocalBackdrop.current
     val opaque = backdrop == null || LocalReduceTransparency.current || !supportsLiveGlass
 
-    val surface = if (opaque && flat) {
-        modifier.background(colors.background)
-    } else if (flat) {
-        modifier.drawBackdrop(
-            backdrop = backdrop!!,
-            shape = { shape },
-            effects = { blur(blurRadius.toPx()) },
-            highlight = null,
-            shadow = null,
-            // Heavier than floating glass: labels have to read over any artwork scrolling beneath.
-            onDrawSurface = { drawRect(colors.background.copy(alpha = if (colors.isDark) 0.72f else 0.78f)) },
-        )
-    } else if (opaque) {
+    val surface = if (opaque) {
         modifier
             .shadow(elevation = 10.dp, shape = shape, clip = false)
             .clip(shape)
@@ -124,6 +112,59 @@ fun GlassSurface(
 
     CompositionLocalProvider(LocalContentColor provides colors.ink) {
         Box(modifier = surface, content = content)
+    }
+}
+
+/**
+ * Glass that changes character with [lift]. At 0 it is a bar fixed to a screen edge: square,
+ * heavily frosted, with no rim or shadow. At 1 it is a floating piece like [GlassSurface]:
+ * rounded to [cornerRadius], refracting, with a rim highlight and a soft shadow. Values in
+ * between blend the two, so the bar can lift off the edge and settle back.
+ */
+@Composable
+fun MorphingGlass(
+    lift: Float,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = NeptubeTheme.colors
+    val backdrop = LocalBackdrop.current
+    val opaque = backdrop == null || LocalReduceTransparency.current || !supportsLiveGlass
+    val f = lift.coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(cornerRadius * f)
+
+    val surface = if (opaque) {
+        modifier
+            .shadow(elevation = 10.dp * f, shape = shape, clip = false)
+            .clip(shape)
+            .background(lerp(colors.background, colors.surfaceHigh, f))
+            .border(1.dp, colors.glassStroke.copy(alpha = colors.glassStroke.alpha * f), shape)
+    } else {
+        modifier.drawBackdrop(
+            backdrop = backdrop!!,
+            shape = { shape },
+            effects = {
+                vibrancy()
+                blur((22f - 12f * f).dp.toPx())
+                // The lens needs a rounded edge to bend light around; a square bar has none.
+                if (f > 0.05f) {
+                    lens(
+                        refractionHeight = 14.dp.toPx() * f,
+                        refractionAmount = 28.dp.toPx() * f,
+                        depthEffect = true,
+                    )
+                }
+            },
+            highlight = { Highlight(width = 1.dp, alpha = (if (colors.isDark) 0.6f else 0.9f) * f) },
+            shadow = { Shadow(radius = 22.dp, color = Color.Black.copy(alpha = (if (colors.isDark) 0.28f else 0.12f) * f)) },
+            // Docked, the bar is frosted heavily enough for labels to read over any artwork.
+            onDrawSurface = { drawRect(lerp(colors.background.copy(alpha = if (colors.isDark) 0.72f else 0.78f), colors.glassTint, f)) },
+        )
+    }
+
+    CompositionLocalProvider(LocalContentColor provides colors.ink) {
+        Box(modifier = surface.clip(shape), content = content)
     }
 }
 

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import app.neptube.data.model.VideoItem
 import app.neptube.ui.glass.GlassIconButton
 import app.neptube.ui.glass.GlassSurface
+import app.neptube.ui.glass.MorphingGlass
 import app.neptube.ui.glass.LocalBackdrop
 import app.neptube.ui.glass.pressScale
 import app.neptube.ui.theme.Motion
@@ -130,24 +131,27 @@ fun BoxScope.DetailTopBar(onBack: () -> Unit, title: String? = null, actions: @C
 data class NavTab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 /**
- * The surface at the bottom of the screen that holds the mini player and the tab bar. It is
- * one full-width piece fixed to the bottom edge, frosted so the page shows through as it
- * scrolls. Over video it turns solid black instead.
+ * The surface at the bottom of the screen that holds the mini player and the tab bar. With
+ * [pill] at 0 it is one full-width frosted bar fixed to the bottom edge. As [pill] rises to 1
+ * it lifts off the edge into a floating glass pill. Over video it is solid black and stays put.
  */
 @Composable
-fun DockSurface(solid: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun DockSurface(solid: Boolean, pill: Float, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = NeptubeTheme.colors
     Box(modifier.fillMaxWidth()) {
         if (solid) {
             Column(Modifier.fillMaxWidth().background(Color.Black), content = content)
         } else {
-            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(0.dp), blurRadius = 22.dp, flat = true) {
+            MorphingGlass(lift = pill, cornerRadius = DockPillRadius, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth(), content = content)
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+        // The hairline belongs to the docked bar; the pill has its own rim.
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline.copy(alpha = colors.hairline.alpha * (1f - pill))))
     }
 }
+
+private val DockPillRadius = 31.dp
 
 /**
  * The tab bar: evenly spaced destinations, then search at the end. A highlight covers the whole
@@ -161,11 +165,14 @@ fun TabBar(
     onSelect: (Int) -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    /** How far the dock has lifted into a pill, 0 to 1. The highlight rounds off to sit inside it. */
+    pill: Float = 0f,
 ) {
     val colors = NeptubeTheme.colors
+    val highlightShape = RoundedCornerShape(18.dp + 7.dp * pill)
     Row(modifier.fillMaxWidth().height(TabBarHeight), horizontalArrangement = Arrangement.Center) {
         Row(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight().padding(start = 4.dp, end = 4.dp),
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 4.dp + 2.dp * pill),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
@@ -178,7 +185,7 @@ fun TabBar(
                             .width(tabWidth)
                             .fillMaxHeight()
                             .padding(horizontal = TabHighlightInset, vertical = 6.dp)
-                            .clip(TabHighlightShape)
+                            .clip(highlightShape)
                             .background(colors.ink.copy(alpha = if (colors.isDark) 0.14f else 0.09f)),
                     )
                 }
@@ -230,7 +237,6 @@ fun TabBar(
 }
 
 private val TabHighlightInset = 3.dp
-private val TabHighlightShape = RoundedCornerShape(18.dp)
 
 val TabBarHeight = 62.dp
 val MiniPlayerHeight = 60.dp

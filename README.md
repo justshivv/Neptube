@@ -26,8 +26,10 @@ The screenshots come from the test suite and use made-up sample data.
 - Background audio, an audio-only mode and picture-in-picture.
 - Optional sign-in for your own "For you" home feed, subscriptions, playlists and liked videos,
   read through YouTube's InnerTube API.
-- A plain black or white interface with full-width artwork, a frosted dock for the tabs and
-  the mini player, and glass buttons that refract what is behind them.
+- A plain black or white interface with full-width artwork, and glass buttons that refract
+  what is behind them. The dock is a frosted bar that lifts into a floating glass pill as you
+  scroll down a feed and settles back when you scroll up.
+- Plays a video's original audio track when it also has dubbed ones.
 - Opens youtube.com and youtu.be links, including links shared from other apps.
 
 ## Status
@@ -36,7 +38,7 @@ This is a first version and it has not been run on a real phone yet. It was buil
 environment without an emulator. What has been checked:
 
 - It compiles, passes Android lint, and builds debug and minified release APKs.
-- 51 unit and UI tests pass, including screenshot tests of every screen in both themes.
+- 56 unit and UI tests pass, including screenshot tests of every screen in both themes.
 - Search, trending, channel pages, the Shorts feed and channel Shorts were checked against
   live YouTube.
 
