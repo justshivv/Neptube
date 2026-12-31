@@ -1,7 +1,8 @@
 # Neptube
 
 An ad-free YouTube client for Android with a liquid glass interface. Free software, no
-tracking, and no account needed.
+tracking, and no account needed. It is a native app: nothing in it is the YouTube website in
+a wrapper.
 
 <p>
   <img src="docs/screenshots/home.png" width="24%" alt="Discover feed">
@@ -15,14 +16,16 @@ The screenshots come from the test suite and use made-up sample data.
 ## What it does
 
 - Plays YouTube videos without ads. Streams are resolved on the device with
-  [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) and played with Media3.
+  [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), which talks to YouTube's
+  InnerTube API, and played with Media3.
 - Skips sponsor reads and other marked segments using [SponsorBlock](https://sponsor.ajay.app).
 - Shorts: a swipeable feed, plus a Shorts tab on channel pages.
 - Subscriptions, watch history, Watch later and playlists, all stored on the device.
 - Background audio, an audio-only mode and picture-in-picture.
-- Optional sign-in to bring over your YouTube subscriptions, playlists and liked videos.
-- Glass tab bar, mini player and controls that refract what is behind them, and a background
-  that takes its colour from the video that is playing. Light and dark themes.
+- Optional sign-in for your own "For you" home feed, subscriptions, playlists and liked videos,
+  read through YouTube's InnerTube API.
+- A plain black or white interface with full-width artwork, and a glass tab bar, mini player
+  and controls that refract what is behind them.
 - Opens youtube.com and youtu.be links, including links shared from other apps.
 
 ## Status
@@ -31,7 +34,7 @@ This is a first version and it has not been run on a real phone yet. It was buil
 environment without an emulator. What has been checked:
 
 - It compiles, passes Android lint, and builds debug and minified release APKs.
-- 49 unit and UI tests pass, including screenshot tests of every screen in both themes.
+- 51 unit and UI tests pass, including screenshot tests of every screen in both themes.
 - Search, trending, channel pages, the Shorts feed and channel Shorts were checked against
   live YouTube.
 
@@ -46,7 +49,17 @@ You need JDK 21 and the Android SDK with platform 37.2.
 ./gradlew :app:assembleDebug
 ```
 
-The APK ends up in `app/build/outputs/apk/debug/`. To run the tests and regenerate the
+The APK ends up in `app/build/outputs/apk/debug/`. Debug builds of Compose apps are slow, so
+for everyday use build the optimized one instead:
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+Until a release key is configured it is signed with the debug key in this repository, which is
+fine for installing on your own phone and not for publishing.
+
+To run the tests and regenerate the
 screenshots in `app/build/screenshots/`:
 
 ```bash
@@ -55,20 +68,21 @@ screenshots in `app/build/screenshots/`:
 
 ## Signing in
 
-Signing in is optional. Everything except your own subscriptions list, playlists and liked
-videos works without it.
+Signing in is optional. Everything except your own home feed, subscriptions list, playlists
+and liked videos works without it.
 
 How it works:
 
 1. Settings opens Google's own sign-in page inside the app. The app shows which site the page
    is on the whole time. Nothing is injected into the page and nothing you type is read.
-2. When Google hands over to YouTube, the app takes the YouTube session cookies, once.
+2. When Google hands over to YouTube, the page is hidden and the app takes the YouTube session
+   cookies, once. The YouTube website is never shown.
 3. The session is encrypted with AES-256-GCM using a key that is generated inside the Android
    Keystore and cannot be exported. Where the phone has a secure element (StrongBox) the key
    lives there. Only the ciphertext is written to disk, and the app is excluded from backups.
 4. The page's own cookies and storage are wiped straight after.
-5. The session is sent to `www.youtube.com` only, and only to read your subscriptions and
-   playlists. Search, browsing and playback stay signed out.
+5. The session is sent to `www.youtube.com` only, and only to read your home feed,
+   subscriptions and playlists. Search, browsing and playback stay signed out.
 
 Signing out deletes the ciphertext and the key.
 

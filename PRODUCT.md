@@ -15,21 +15,27 @@ is dark, with a light theme for daylight.
 
 ## Personality
 
-Vivid and playful. The interface takes its colour from whatever is playing: the background
-carries soft pools of colour sampled from the current thumbnail. Motion is confident and
-eases out; nothing bounces.
+Plain and quiet, so the videos carry the colour. Black or white backgrounds, neutral greys,
+and artwork that runs the full width of the phone. Motion is confident and eases out; nothing
+bounces.
 
 ## Design rules
 
+- Neutral palette. Buttons, switches and text actions use the text colour, not a brand colour.
+  Violet appears only on links inside text an uploader wrote. Citron marks playback progress
+  and things that are switched on.
+- Flat colour only. No gradient washes, glows or colour pools behind content. The one
+  exception is the dark fade over video that keeps player controls and captions readable.
+- Edge to edge on phones: feed artwork is full width and square-cornered, in one column.
+  Wider windows get a grid of rounded cards.
 - Glass is for chrome that floats over content: the tab bar, the mini player, top bar buttons,
-  action pills. Content itself sits on quiet tinted panels or directly on the background.
+  action pills. Content itself sits on quiet panels or directly on the background.
 - Glass falls back to solid surfaces below Android 12 and when "Reduce transparency" is on.
-- Brand colours: violet `oklch(0.45 0.18 270)` and citron `oklch(0.90 0.17 122)`. Citron marks
-  things that are on or playing; it is never used for body text on light surfaces.
 - Bricolage Grotesque for interface titles. System sans for body text and for anything an
   uploader wrote (video titles, comments, descriptions).
 - Body text contrast is at least 4.5:1 in both themes.
 - No side-stripe borders, gradient text, eyebrow labels or cards inside cards.
+- Native screens everywhere. The only web page is Google's sign-in form.
 
 ## Not this
 

@@ -1,6 +1,5 @@
 package app.neptube.ui.theme
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -78,16 +77,12 @@ object Type {
 object NeptubeTheme {
     val colors: NeptubeColors
         @Composable @ReadOnlyComposable get() = LocalNeptubeColors.current
-
-    val ambient: AmbientPalette
-        @Composable @ReadOnlyComposable get() = LocalAmbientPalette.current
 }
 
 @Composable
 fun NeptubeTheme(
     themeMode: ThemeMode = ThemeMode.System,
     reduceTransparency: Boolean = false,
-    ambient: AmbientPalette = AmbientPalette.Default,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -96,11 +91,6 @@ fun NeptubeTheme(
         ThemeMode.Light -> false
     }
     val colors = if (dark) DarkColors else LightColors
-
-    // The glow follows the artwork, so let it drift between palettes instead of snapping.
-    val first by animateColorAsState(ambient.first, Motion.standard(900), label = "ambientFirst")
-    val second by animateColorAsState(ambient.second, Motion.standard(900), label = "ambientSecond")
-    val third by animateColorAsState(ambient.third, Motion.standard(900), label = "ambientThird")
 
     val scheme = if (dark) {
         darkColorScheme(
@@ -134,7 +124,6 @@ fun NeptubeTheme(
 
     CompositionLocalProvider(
         LocalNeptubeColors provides colors,
-        LocalAmbientPalette provides AmbientPalette(first, second, third),
         LocalReduceTransparency provides reduceTransparency,
     ) {
         MaterialTheme(

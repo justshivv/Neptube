@@ -33,12 +33,14 @@ data class NeptubeColors(
     val ink: Color,
     val muted: Color,
     val hairline: Color,
-    /** Filled primary actions. White text sits on this. */
+    /** Filled primary actions and switches. Neutral: the text colour, inverted. */
     val primary: Color,
     val onPrimary: Color,
-    /** Primary used as text or an icon directly on the background. */
+    /** Text actions and icons that sit directly on the background. Neutral as well. */
     val primaryText: Color,
-    /** Citron highlight for small moments: new, selected, progress. Dark text sits on this. */
+    /** The one place violet is used: links inside text an uploader wrote. */
+    val link: Color,
+    /** Citron highlight for small moments: playback progress and things switched on. Dark text sits on this. */
     val accent: Color,
     val onAccent: Color,
     val live: Color,
@@ -52,54 +54,43 @@ data class NeptubeColors(
 val DarkColors = NeptubeColors(
     isDark = true,
     background = oklch(0.105f, 0f, 0f),
-    surface = oklch(0.175f, 0.012f, 275f),
-    surfaceHigh = oklch(0.225f, 0.016f, 275f),
-    ink = oklch(0.97f, 0.004f, 275f),
-    muted = oklch(0.77f, 0.018f, 275f),
-    hairline = oklch(0.97f, 0.004f, 275f, alpha = 0.10f),
-    primary = oklch(0.56f, 0.20f, 272f),
-    onPrimary = Color.White,
-    primaryText = oklch(0.80f, 0.12f, 275f),
+    surface = oklch(0.175f, 0f, 0f),
+    surfaceHigh = oklch(0.225f, 0f, 0f),
+    ink = oklch(0.97f, 0f, 0f),
+    muted = oklch(0.77f, 0f, 0f),
+    hairline = oklch(0.97f, 0f, 0f, alpha = 0.10f),
+    primary = oklch(0.97f, 0f, 0f),
+    onPrimary = oklch(0.105f, 0f, 0f),
+    primaryText = oklch(0.97f, 0f, 0f),
+    link = oklch(0.80f, 0.12f, 275f),
     accent = oklch(0.90f, 0.17f, 122f),
     onAccent = oklch(0.24f, 0.06f, 122f),
     live = oklch(0.62f, 0.22f, 25f),
     onLive = Color.White,
-    glassTint = oklch(0.20f, 0.014f, 275f, alpha = 0.46f),
+    glassTint = oklch(0.20f, 0f, 0f, alpha = 0.46f),
     glassStroke = Color.White.copy(alpha = 0.14f),
-    skeleton = oklch(0.97f, 0.004f, 275f, alpha = 0.07f),
+    skeleton = oklch(0.97f, 0f, 0f, alpha = 0.07f),
 )
 
 val LightColors = NeptubeColors(
     isDark = false,
     background = oklch(1f, 0f, 0f),
-    surface = oklch(0.965f, 0.006f, 275f),
-    surfaceHigh = oklch(0.935f, 0.010f, 275f),
-    ink = oklch(0.21f, 0.02f, 275f),
-    muted = oklch(0.46f, 0.022f, 275f),
-    hairline = oklch(0.21f, 0.02f, 275f, alpha = 0.10f),
-    primary = oklch(0.48f, 0.19f, 272f),
+    surface = oklch(0.965f, 0f, 0f),
+    surfaceHigh = oklch(0.935f, 0f, 0f),
+    ink = oklch(0.21f, 0f, 0f),
+    muted = oklch(0.46f, 0f, 0f),
+    hairline = oklch(0.21f, 0f, 0f, alpha = 0.10f),
+    primary = oklch(0.16f, 0f, 0f),
     onPrimary = Color.White,
-    primaryText = oklch(0.45f, 0.18f, 272f),
+    primaryText = oklch(0.16f, 0f, 0f),
+    link = oklch(0.45f, 0.18f, 272f),
     accent = oklch(0.90f, 0.17f, 122f),
     onAccent = oklch(0.24f, 0.06f, 122f),
     live = oklch(0.57f, 0.22f, 25f),
     onLive = Color.White,
     glassTint = Color.White.copy(alpha = 0.52f),
     glassStroke = Color.White.copy(alpha = 0.7f),
-    skeleton = oklch(0.21f, 0.02f, 275f, alpha = 0.07f),
+    skeleton = oklch(0.21f, 0f, 0f, alpha = 0.07f),
 )
 
-/** Three colours that tint the backdrop glow. Follows the artwork of whatever is playing. */
-@Immutable
-data class AmbientPalette(val first: Color, val second: Color, val third: Color) {
-    companion object {
-        val Default = AmbientPalette(
-            first = oklch(0.52f, 0.22f, 272f),
-            second = oklch(0.55f, 0.20f, 335f),
-            third = oklch(0.60f, 0.14f, 215f),
-        )
-    }
-}
-
 val LocalNeptubeColors = staticCompositionLocalOf { DarkColors }
-val LocalAmbientPalette = staticCompositionLocalOf { AmbientPalette.Default }

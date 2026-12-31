@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -120,17 +121,19 @@ fun VideoCard(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     showAvatar: Boolean = true,
+    /** On phones the artwork runs the full width of the screen, square-cornered. */
+    edgeToEdge: Boolean = false,
 ) {
     val colors = NeptubeTheme.colors
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
-            .pressScale(interaction, pressedScale = 0.98f)
+            .then(if (edgeToEdge) Modifier else Modifier.pressScale(interaction, pressedScale = 0.98f))
             .clickable(interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = if (edgeToEdge) 0.dp else 16.dp),
     ) {
-        VideoThumbnail(video, Modifier.fillMaxWidth())
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
+        VideoThumbnail(video, Modifier.fillMaxWidth(), if (edgeToEdge) RectangleShape else ThumbnailShape)
+        Row(Modifier.padding(top = 12.dp, start = if (edgeToEdge) 12.dp else 0.dp, end = if (edgeToEdge) 4.dp else 0.dp), verticalAlignment = Alignment.Top) {
             if (showAvatar) {
                 Avatar(
                     video.channelAvatarUrl,
@@ -259,10 +262,10 @@ fun Modifier.skeleton(shape: Shape = RoundedCornerShape(10.dp)): Modifier {
 }
 
 @Composable
-fun VideoCardSkeleton(modifier: Modifier = Modifier) {
-    Column(modifier.padding(horizontal = 16.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).skeleton(ThumbnailShape))
-        Row(Modifier.padding(top = 12.dp)) {
+fun VideoCardSkeleton(modifier: Modifier = Modifier, edgeToEdge: Boolean = false) {
+    Column(modifier.padding(horizontal = if (edgeToEdge) 0.dp else 16.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).skeleton(if (edgeToEdge) RectangleShape else ThumbnailShape))
+        Row(Modifier.padding(top = 12.dp, start = if (edgeToEdge) 12.dp else 0.dp, end = if (edgeToEdge) 12.dp else 0.dp)) {
             Box(Modifier.size(36.dp).skeleton(CircleShape))
             Spacer(Modifier.width(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

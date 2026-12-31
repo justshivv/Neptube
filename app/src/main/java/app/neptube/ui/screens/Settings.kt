@@ -38,7 +38,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.requiredSize
@@ -47,7 +46,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material.icons.rounded.BlurOff
 import androidx.compose.material.icons.rounded.Check
@@ -61,11 +59,9 @@ import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -288,37 +284,20 @@ fun SettingsScreen(settings: Settings, profile: GoogleProfile?, account: Account
     }
 }
 
-/**
- * The account, as the one coloured panel on the page. Signed out it carries the invitation
- * to sign in; signed in it shows who is signed in and what can be done about it.
- */
+/** Who is signed in, or the invitation to sign in. Sits first because it changes what the app can show. */
 @Composable
 private fun AccountPanel(profile: GoogleProfile?, account: AccountUiState, actions: SettingsViewModel?) {
     val colors = NeptubeTheme.colors
     val nav = LocalNav.current
-    val wash = if (colors.isDark) 0.62f else 0.30f
 
     Column(
         Modifier
             .widthIn(max = ContentMaxWidth)
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(30.dp))
-            .drawBehind {
-                drawRect(Brush.linearGradient(listOf(colors.primary.copy(alpha = wash), colors.primary.copy(alpha = wash * 0.35f))))
-                // The citron moon from the app icon, rising out of the corner.
-                val radius = size.height * 0.62f
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(colors.accent.copy(alpha = if (colors.isDark) 0.42f else 0.60f), Color.Transparent),
-                        center = Offset(size.width, 0f),
-                        radius = radius,
-                    ),
-                    radius = radius,
-                    center = Offset(size.width, 0f),
-                )
-            }
-            .padding(22.dp),
+            .clip(PanelShape)
+            .background(colors.ink.copy(alpha = 0.06f))
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (profile != null) {
@@ -327,57 +306,32 @@ private fun AccountPanel(profile: GoogleProfile?, account: AccountUiState, actio
                 Column(Modifier.padding(start = 16.dp).weight(1f)) {
                     Text(profile.name, style = Type.Title, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Lock, null, Modifier.size(13.dp), tint = colors.ink.copy(alpha = 0.8f))
-                        Text("Session encrypted on this phone", Modifier.padding(start = 6.dp), style = Type.Label, color = colors.ink.copy(alpha = 0.8f))
+                        Icon(Icons.Rounded.Lock, null, Modifier.size(13.dp), tint = colors.muted)
+                        Text("Session encrypted on this phone", Modifier.padding(start = 6.dp), style = Type.Label, color = colors.muted)
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                InkButton("Sync subscriptions", { actions?.syncSubscriptions() }, icon = Icons.Rounded.Sync, enabled = !account.busy)
+                PrimaryButton("Sync subscriptions", { actions?.syncSubscriptions() }, icon = Icons.Rounded.Sync, enabled = !account.busy)
                 QuietButton("Sign out", { actions?.signOut() })
             }
         } else {
-            Text("Bring your YouTube along", Modifier.padding(end = 56.dp), style = Type.Title, color = colors.ink)
+            Text("Bring your YouTube along", style = Type.Title, color = colors.ink)
             Text(
-                "Sign in to see your subscriptions, playlists and liked videos here. Your password goes only to Google's own page, " +
-                    "and the session that comes back is stored encrypted on this phone.",
+                "Sign in to get your own home feed, subscriptions, playlists and liked videos. Your password goes only to Google's " +
+                    "own page, and the session that comes back is stored encrypted on this phone.",
                 style = Type.Body,
-                color = colors.ink.copy(alpha = 0.84f),
+                color = colors.muted,
             )
-            InkButton("Sign in with Google", nav.openSignIn, Modifier.padding(top = 4.dp), enabled = !account.busy)
+            PrimaryButton("Sign in with Google", nav.openSignIn, Modifier.padding(top = 4.dp), enabled = !account.busy)
         }
         if (account.busy) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = colors.ink, strokeWidth = 2.dp)
-                Text("Reading your subscriptions…", Modifier.padding(start = 10.dp), style = Type.Label, color = colors.ink.copy(alpha = 0.84f))
+                Text("Reading your subscriptions…", Modifier.padding(start = 10.dp), style = Type.Label, color = colors.muted)
             }
         }
         account.message?.let { Text(it, style = Type.BodyStrong, color = colors.ink) }
-    }
-}
-
-/** A solid button in the text colour, for use on top of the coloured account panel. */
-@Composable
-private fun InkButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
-    val colors = NeptubeTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier
-            .pressScale(interaction)
-            .defaultMinSize(minHeight = 48.dp)
-            .alpha(if (enabled) 1f else 0.5f)
-            .clip(CircleShape)
-            .background(colors.ink)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 22.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        if (icon != null) {
-            Icon(icon, null, Modifier.size(18.dp), tint = colors.background)
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(label, style = Type.BodyStrong, color = colors.background, maxLines = 1)
     }
 }
 
@@ -414,11 +368,11 @@ private fun SettingRow(
     ) {
         Box(
             Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).then(
-                if (icon != null) Modifier.background(colors.primary.copy(alpha = if (colors.isDark) 0.45f else 0.12f)) else Modifier,
+                if (icon != null) Modifier.background(colors.ink.copy(alpha = 0.09f)) else Modifier,
             ),
             contentAlignment = Alignment.Center,
         ) {
-            if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (colors.isDark) colors.ink else colors.primaryText)
+            if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = colors.ink)
         }
         Column(Modifier.weight(1f).padding(start = 16.dp, end = if (trailing != null) 14.dp else 0.dp)) {
             Text(title, style = Type.Headline, color = colors.ink)
@@ -514,15 +468,10 @@ private fun MiniScreen(palette: NeptubeColors, modifier: Modifier = Modifier) {
         val w = size.width
         val h = size.height
         drawRect(palette.background)
-        drawCircle(
-            Brush.radialGradient(listOf(palette.primary.copy(alpha = if (palette.isDark) 0.75f else 0.40f), Color.Transparent), center = Offset(0f, 0f), radius = w * 1.05f),
-            radius = w * 1.05f,
-            center = Offset(0f, 0f),
-        )
         val pad = w * 0.11f
         val artHeight = (w - pad * 2) * 9f / 16f
         drawRoundRect(
-            Brush.linearGradient(listOf(palette.primary, palette.accent), start = Offset(pad, pad), end = Offset(w - pad, pad + artHeight)),
+            palette.ink.copy(alpha = 0.16f),
             topLeft = Offset(pad, pad),
             size = Size(w - pad * 2, artHeight),
             cornerRadius = CornerRadius(w * 0.07f),
@@ -539,7 +488,7 @@ private fun MiniScreen(palette: NeptubeColors, modifier: Modifier = Modifier) {
         val step = (w - pad * 2) / 4f
         for (index in 0 until 3) {
             drawCircle(
-                if (index == 0) palette.primaryText else palette.ink.copy(alpha = 0.45f),
+                palette.ink.copy(alpha = if (index == 0) 0.95f else 0.4f),
                 radius = dot,
                 center = Offset(pad + step * (index + 1), barTop + barHeight / 2),
             )

@@ -323,6 +323,7 @@ private fun SearchResults(
     }
     LaunchedEffect(state.submitted, state.filter) { listState.scrollToItem(0) }
 
+    val compact = isCompactWidth()
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item("filters") {
             ChipRow(SearchFilter.entries, state.filter, { it.label }, onFilter, Modifier.padding(bottom = 8.dp))
@@ -342,6 +343,7 @@ private fun SearchResults(
                             onChannelClick = entry.video.channelId?.let { id -> { nav.openChannel(id) } },
                             onMore = { nav.videoMenu(entry.video) },
                             modifier = Modifier.padding(vertical = 8.dp),
+                            edgeToEdge = compact,
                         )
                         is FeedEntry.Channel -> ChannelRow(entry.channel, { nav.openChannel(entry.channel.id) })
                         is FeedEntry.Playlist -> PlaylistRow(entry.playlist, { nav.openPlaylist(entry.playlist.id, entry.playlist.title, false) })

@@ -29,11 +29,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import app.neptube.data.google.GoogleAccount
+import app.neptube.data.google.GoogleAuthException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-class HomeViewModel(private val youtube: YouTubeRepository) : ViewModel() {
+/** The signed-in home feed. Only offered while an account is connected. */
+val ForYouTopic = DiscoverTopic("for-you", "For you", null, "")
+
+class HomeViewModel(
+    private val youtube: YouTubeRepository,
+    private val google: GoogleAccount,
+    signedIn: Flow<Boolean>,
+) : ViewModel() {
     private val cache = mutableMapOf<String, ListState<VideoItem>>()
     private var job: Job? = null
+    private var forYouNext: String? = null
+
+    private val _topics = MutableStateFlow(DiscoverTopics)
+    val topics: StateFlow<List<DiscoverTopic>> = _topics.asStateFlow()
 
     private val _topic = MutableStateFlow(DiscoverTopics.first())
     val topic: StateFlow<DiscoverTopic> = _topic.asStateFlow()
@@ -43,6 +59,19 @@ class HomeViewModel(private val youtube: YouTubeRepository) : ViewModel() {
 
     init {
         load(refresh = false)
+        viewModelScope.launch {
+            signedIn.distinctUntilChanged().collect { on ->
+                _topics.value = if (on) listOf(ForYouTopic) + DiscoverTopics else DiscoverTopics
+                when {
+                    // Signing in puts the personal feed first; signing out takes it away.
+                    on -> select(ForYouTopic)
+                    _topic.value == ForYouTopic -> {
+                        cache.remove(ForYouTopic.id)
+                        select(DiscoverTopics.first())
+                    }
+                }
+            }
+        }
     }
 
     fun select(topic: DiscoverTopic) {
@@ -64,12 +93,21 @@ class HomeViewModel(private val youtube: YouTubeRepository) : ViewModel() {
 
     fun loadMore() {
         val current = _state.value
-        val token = current.next ?: return
         if (current.loadingMore || current.loading) return
+        val forYou = _topic.value == ForYouTopic
+        val token = current.next
+        val continuation = forYouNext
+        if (if (forYou) continuation == null else token == null) return
         _state.update { it.copy(loadingMore = true) }
         job = viewModelScope.launch {
             try {
-                val page = youtube.moreVideos(token)
+                if (forYou) {
+                    val page = google.homeFeed(continuation)
+                    forYouNext = page.continuation
+                    _state.update { state -> state.copy(items = (state.items + page.videos).distinctBy { it.id }, loadingMore = false) }
+                    return@launch
+                }
+                val page = youtube.moreVideos(token!!)
                 _state.update { state ->
                     state.copy(items = (state.items + page.items).distinctBy { it.id }, next = page.next, loadingMore = false)
                 }
@@ -77,6 +115,7 @@ class HomeViewModel(private val youtube: YouTubeRepository) : ViewModel() {
                 throw cancel
             } catch (_: Exception) {
                 // Leave what is already on screen and stop paging; pulling to refresh starts over.
+                if (forYou) forYouNext = null
                 _state.update { it.copy(loadingMore = false, next = null) }
             }
         }
@@ -90,12 +129,19 @@ class HomeViewModel(private val youtube: YouTubeRepository) : ViewModel() {
         }
         job = viewModelScope.launch {
             try {
+                if (topic == ForYouTopic) {
+                    val page = google.homeFeed()
+                    forYouNext = page.continuation
+                    _state.value = ListState(items = page.videos, loading = false)
+                    return@launch
+                }
                 val page = youtube.discover(topic)
                 _state.value = ListState(items = page.items, loading = false, next = page.next)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
-                _state.update { it.copy(loading = false, refreshing = false, error = failure.userMessage()) }
+                val message = (failure as? GoogleAuthException)?.message ?: failure.userMessage()
+                _state.update { it.copy(loading = false, refreshing = false, error = message) }
             }
         }
     }
@@ -104,16 +150,18 @@ class HomeViewModel(private val youtube: YouTubeRepository) : ViewModel() {
 @Composable
 fun HomeRoute() {
     val container = LocalContainer.current
-    val viewModel = viewModel { HomeViewModel(container.youtube) }
+    val viewModel = viewModel { HomeViewModel(container.youtube, container.google, container.settings.googleProfile.map { it != null }) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val topic by viewModel.topic.collectAsStateWithLifecycle()
-    HomeScreen(state, topic, viewModel::select, viewModel::refresh, viewModel::retry, viewModel::loadMore)
+    val topics by viewModel.topics.collectAsStateWithLifecycle()
+    HomeScreen(state, topic, topics, viewModel::select, viewModel::refresh, viewModel::retry, viewModel::loadMore)
 }
 
 @Composable
 fun HomeScreen(
     state: ListState<VideoItem>,
     topic: DiscoverTopic,
+    topics: List<DiscoverTopic>,
     onSelectTopic: (DiscoverTopic) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
@@ -136,8 +184,8 @@ fun HomeScreen(
         ) {
             fullWidth("title") {
                 Column {
-                    ScreenTitle("Discover")
-                    ChipRow(DiscoverTopics, topic, { it.label }, onSelectTopic, Modifier.padding(top = 16.dp))
+                    ScreenTitle(if (topic == ForYouTopic) "For you" else "Discover")
+                    ChipRow(topics, topic, { it.label }, onSelectTopic, Modifier.padding(top = 16.dp))
                 }
             }
         }

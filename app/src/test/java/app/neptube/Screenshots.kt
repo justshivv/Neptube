@@ -2,9 +2,7 @@ package app.neptube
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -25,7 +23,6 @@ import app.neptube.data.settings.ThemeMode
 import app.neptube.data.youtube.SearchFilter
 import app.neptube.player.PlayerUiState
 import app.neptube.ui.AppFrame
-import app.neptube.ui.components.paletteFrom
 import app.neptube.ui.screens.AccountUiState
 import app.neptube.ui.screens.ChannelScreen
 import app.neptube.ui.screens.ChannelSection
@@ -53,7 +50,6 @@ import app.neptube.ui.screens.VideoMenuSheet
 import app.neptube.ui.screens.WatchActions
 import app.neptube.ui.screens.WatchExtras
 import app.neptube.ui.screens.WatchScreen
-import app.neptube.ui.theme.AmbientPalette
 import app.neptube.ui.theme.NeptubeTheme
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -80,19 +76,19 @@ private fun artwork(key: String): Bitmap {
     // Frames of shorts are upright, everything else is a 16:9 thumbnail.
     val (w, h) = if ("/frame/" in key) 180 to 320 else 320 to 180
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val paint = Paint().apply {
-        shader = LinearGradient(
-            0f, 0f, w.toFloat(), h.toFloat(),
-            android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.75f, 0.95f)),
-            android.graphics.Color.HSVToColor(floatArrayOf((hue + 70f) % 360, 0.85f, 0.5f)),
-            Shader.TileMode.CLAMP,
-        )
+    val canvas = Canvas(bitmap)
+    fun paint(hueShift: Float, saturation: Float, value: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.HSVToColor(floatArrayOf((hue + hueShift) % 360, saturation, value))
     }
-    Canvas(bitmap).drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    // A flat little landscape: sky, sun, two hills.
+    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint(0f, 0.45f, 0.92f))
+    canvas.drawCircle(w * 0.72f, h * 0.34f, minOf(w, h) * 0.17f, paint(40f, 0.25f, 1f))
+    canvas.drawOval(-w * 0.35f, h * 0.55f, w * 0.75f, h * 1.6f, paint(0f, 0.7f, 0.6f))
+    canvas.drawOval(w * 0.3f, h * 0.68f, w * 1.4f, h * 1.7f, paint(0f, 0.8f, 0.4f))
     return bitmap
 }
 
-/** Paints a deterministic gradient for any image URL, so screenshots have artwork. */
+/** Paints a deterministic picture for any image URL, so screenshots have artwork. */
 private class FakeArtwork(private val key: String) : Fetcher {
     override suspend fun fetch(): FetchResult =
         ImageFetchResult(artwork(key).asImage(), isSampled = false, dataSource = DataSource.MEMORY)
@@ -197,12 +193,10 @@ class Screenshots {
     private fun capture(
         name: String,
         theme: ThemeMode = ThemeMode.Dark,
-        ambientFrom: VideoItem? = null,
         wholeScreen: Boolean = false,
         content: @Composable () -> Unit,
     ) {
-        val ambient = ambientFrom?.thumbnailUrl?.let { paletteFrom(artwork(it)) } ?: AmbientPalette.Default
-        compose.setContent { NeptubeTheme(themeMode = theme, ambient = ambient, content = content) }
+        compose.setContent { NeptubeTheme(themeMode = theme, content = content) }
         settle()
         if (wholeScreen) captureScreenRoboImage("build/screenshots/$name.png") else compose.onRoot().captureRoboImage("build/screenshots/$name.png")
     }
@@ -214,11 +208,11 @@ class Screenshots {
 
     @Composable
     private fun Home(state: ListState<VideoItem> = ListState(SampleVideos, loading = false)) =
-        HomeScreen(state, DiscoverTopics[2], {}, {}, {}, {})
+        HomeScreen(state, DiscoverTopics[2], DiscoverTopics, {}, {}, {}, {})
 
-    @Test fun home() = capture("home", ambientFrom = SampleVideos[3]) { Framed(0) { Home() } }
+    @Test fun home() = capture("home") { Framed(0) { Home() } }
 
-    @Test fun homeLight() = capture("home-light", ThemeMode.Light, ambientFrom = SampleVideos[3]) { Framed(0) { Home() } }
+    @Test fun homeLight() = capture("home-light", ThemeMode.Light) { Framed(0) { Home() } }
 
     @Test fun homeLoading() = capture("home-loading") { Framed(0, mini = null) { Home(ListState()) } }
 
@@ -228,7 +222,7 @@ class Screenshots {
 
     @Test
     @Config(qualifiers = "w840dp-h1100dp-320dpi")
-    fun homeTablet() = capture("home-tablet", ambientFrom = SampleVideos[3]) { Framed(0) { Home() } }
+    fun homeTablet() = capture("home-tablet") { Framed(0) { Home() } }
 
     @Test fun subscriptions() = capture("subscriptions") {
         Framed(2, mini = null) {
@@ -240,7 +234,7 @@ class Screenshots {
         Framed(2, mini = null) { SubscriptionsScreen(SubscriptionsState(), {}) }
     }
 
-    @Test fun library() = capture("library", ambientFrom = SampleVideos[3]) { Framed(3) { Library() } }
+    @Test fun library() = capture("library") { Framed(3) { Library() } }
 
     @Test fun libraryLight() = capture("library-light", ThemeMode.Light) { Framed(3, mini = null) { Library() } }
 
@@ -376,26 +370,26 @@ class Screenshots {
     }
 
     @Test fun signIn() = capture("sign-in") {
-        SignInScreen(SignInStage.Finishing, "m.youtube.com", 100, onClose = {}, onRetry = {}) {}
+        SignInScreen(SignInStage.Finishing, "accounts.google.com", 100, onClose = {}, onRetry = {}) {}
     }
 
     @Test fun signInFailed() = capture("sign-in-failed") {
         SignInScreen(SignInStage.Failed("Google didn't finish signing you in. Try again."), "accounts.google.com", 100, onClose = {}, onRetry = {}) {}
     }
 
-    @Test fun watch() = capture("watch", ambientFrom = SampleVideos[2]) {
+    @Test fun watch() = capture("watch") {
         WatchScreen(Playing, null, WatchExtras(inWatchLater = true), WatchActions(), fullscreen = false)
     }
 
-    @Test fun watchLight() = capture("watch-light", ThemeMode.Light, ambientFrom = SampleVideos[2]) {
+    @Test fun watchLight() = capture("watch-light", ThemeMode.Light) {
         WatchScreen(Playing.copy(audioOnly = true), null, WatchExtras(subscribed = true), WatchActions(), fullscreen = false)
     }
 
-    @Test fun watchLoading() = capture("watch-loading", ambientFrom = SampleVideos[2]) {
+    @Test fun watchLoading() = capture("watch-loading") {
         WatchScreen(PlayerUiState(video = SampleVideos[2], loading = true, expanded = true), null, WatchExtras(), WatchActions(), fullscreen = false)
     }
 
-    @Test fun watchError() = capture("watch-error", ambientFrom = SampleVideos[2]) {
+    @Test fun watchError() = capture("watch-error") {
         WatchScreen(
             PlayerUiState(video = SampleVideos[2], error = "This video is age-restricted and can't be played without signing in to YouTube.", expanded = true),
             null, WatchExtras(), WatchActions(), fullscreen = false,
@@ -404,7 +398,7 @@ class Screenshots {
 
     @Test
     @Config(qualifiers = "w412dp-h1700dp-420dpi")
-    fun watchComments() = capture("watch-comments", ambientFrom = SampleVideos[2]) {
+    fun watchComments() = capture("watch-comments") {
         WatchScreen(Playing, null, WatchExtras(comments = CommentsState(open = true, comments = SampleComments)), WatchActions(), fullscreen = false)
     }
 

@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -109,16 +110,28 @@ fun SignInRoute() {
     var host by remember { mutableStateOf("accounts.google.com") }
     var progress by remember { mutableIntStateOf(0) }
     var web by remember { mutableStateOf<WebView?>(null) }
+    // Set once Google passes the session on to YouTube. From then on the page is hidden, so
+    // the YouTube website itself is never shown inside the app.
+    var handingOver by remember { mutableStateOf(false) }
 
     if (stage == SignInStage.Done) {
         androidx.compose.runtime.LaunchedEffect(Unit) { nav.back() }
     }
     // Back steps through Google's pages first, the way it would in a browser.
-    BackHandler(enabled = stage == SignInStage.Form && web?.canGoBack() == true) { web?.goBack() }
+    BackHandler(enabled = stage == SignInStage.Form && !handingOver && web?.canGoBack() == true) { web?.goBack() }
 
-    SignInScreen(stage, host, progress, onClose = nav.back, onRetry = viewModel::retry) {
+    SignInScreen(
+        stage = if (handingOver && stage == SignInStage.Form) SignInStage.Finishing else stage,
+        host = host,
+        progress = progress,
+        onClose = nav.back,
+        onRetry = {
+            handingOver = false
+            viewModel.retry()
+        },
+    ) {
         GoogleSignInPage(
-            onHost = { host = it },
+            onHost = { if (isYouTube(it)) handingOver = true else host = it },
             onProgress = { progress = it },
             onSession = viewModel::onSession,
             onCreated = { web = it },
@@ -165,8 +178,14 @@ fun SignInScreen(
         }
 
         Box(Modifier.fillMaxWidth().weight(1f).imePadding()) {
+            // The page stays alive under the "Signing you in" message until its session is read.
+            if (stage == SignInStage.Form || stage == SignInStage.Finishing) {
+                Box(
+                    Modifier.fillMaxSize().alpha(if (stage == SignInStage.Form) 1f else 0f).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+                ) { page() }
+            }
             when (stage) {
-                SignInStage.Form -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))) { page() }
+                SignInStage.Form -> Unit
 
                 SignInStage.Finishing, SignInStage.Done -> Column(
                     Modifier.align(Alignment.Center).padding(horizontal = 32.dp).widthIn(max = 360.dp),
@@ -242,7 +261,7 @@ private fun GoogleSignInPage(
                     override fun onPageFinished(view: WebView, url: String) {
                         val host = url.toUri().host ?: return
                         currentOnHost(host)
-                        if (handedOver || !(host == "youtube.com" || host.endsWith(".youtube.com"))) return
+                        if (handedOver || !isYouTube(host)) return
                         val session = cookies.getCookie(GoogleAccount.ORIGIN)
                         if (!GoogleAccount.isSignedInSession(session)) return
                         handedOver = true
@@ -267,6 +286,8 @@ private fun GoogleSignInPage(
         },
     )
 }
+
+private fun isYouTube(host: String) = host == "youtube.com" || host.endsWith(".youtube.com")
 
 private fun forgetBrowserData(view: WebView) {
     CookieManager.getInstance().apply {

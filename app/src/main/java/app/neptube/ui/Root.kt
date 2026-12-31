@@ -87,7 +87,6 @@ import app.neptube.ui.components.MiniPlayer
 import app.neptube.ui.components.MiniPlayerHeight
 import app.neptube.ui.components.NavBarHeight
 import app.neptube.ui.components.NavTab
-import app.neptube.ui.components.rememberAmbientPalette
 import app.neptube.ui.glass.LocalBackdrop
 import app.neptube.ui.screens.ChannelRoute
 import app.neptube.ui.screens.ChannelsRoute
@@ -173,9 +172,7 @@ fun NeptubeRoot(
     val settings by container.settings.settings.collectAsStateWithLifecycle(Settings())
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val player by container.player.player.collectAsStateWithLifecycle()
-    val ambient = rememberAmbientPalette(playerState.video?.thumbnailUrl)
-
-    NeptubeTheme(settings.themeMode, settings.reduceTransparency, ambient) {
+    NeptubeTheme(settings.themeMode, settings.reduceTransparency) {
         if (pip.active) {
             VideoStage(playerState, player, true, StageActions(), Modifier.fillMaxSize(), bare = true)
             return@NeptubeTheme

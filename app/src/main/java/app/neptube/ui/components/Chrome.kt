@@ -74,7 +74,7 @@ val TopBarHeight = 48.dp
 /**
  * A screen whose content scrolls underneath a floating glass top bar.
  *
- * The content (and the ambient glow behind it) is recorded into a layer, and the top bar
+ * The content is recorded into a layer, and the top bar
  * refracts that layer. [content] receives the padding it should apply as list content padding
  * so the first and last rows clear the bars but still scroll beneath them.
  */
@@ -90,15 +90,10 @@ fun GlassScaffold(
     val padding = PaddingValues(top = statusBar + TopBarHeight + 16.dp, bottom = LocalBottomChromeHeight.current + 16.dp)
 
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-            AmbientBackground()
+        Box(Modifier.fillMaxSize().background(colors.background).layerBackdrop(backdrop)) {
             content(padding)
             // Keeps status bar icons readable while content scrolls beneath them.
-            Box(
-                Modifier.fillMaxWidth().height(statusBar + 28.dp).drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(colors.background.copy(alpha = 0.7f), Color.Transparent)))
-                },
-            )
+            Box(Modifier.fillMaxWidth().height(statusBar).background(colors.background.copy(alpha = 0.86f)))
         }
         CompositionLocalProvider(LocalBackdrop provides backdrop) {
             Box(Modifier.fillMaxWidth().padding(top = statusBar + 8.dp, start = 16.dp, end = 16.dp).height(TopBarHeight), content = topBar)
@@ -219,7 +214,6 @@ fun MiniPlayer(
             .clip(MiniPlayerShape)
             .clickable(interaction, indication = null, onClickLabel = "Open player", onClick = onExpand),
         shape = MiniPlayerShape,
-        tint = NeptubeTheme.ambient.first,
     ) {
         Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             NetworkImage(video.thumbnailUrl, null, Modifier.height(48.dp).aspectRatio(16f / 9f), RoundedCornerShape(14.dp))

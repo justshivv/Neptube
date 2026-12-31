@@ -22,6 +22,9 @@ import java.util.Locale
 
 class GoogleAuthException(message: String) : IOException(message)
 
+/** One page of the signed-in home feed and the handle for the next. */
+data class HomePage(val videos: List<VideoItem>, val continuation: String?)
+
 /**
  * Optional sign-in, used only to read the user's own subscriptions and playlists.
  *
@@ -65,6 +68,16 @@ class GoogleAccount(
         browseAll("VL$playlistId", ::parseAccountVideos)
     }
 
+    /**
+     * The signed-in home feed, one page at a time. This is YouTube's own recommendation list
+     * for the account, read from the InnerTube `browse` endpoint the website itself uses.
+     */
+    suspend fun homeFeed(continuation: String? = null): HomePage = withContext(Dispatchers.IO) {
+        val page = call("browse", if (continuation == null) mapOf("browseId" to "FEwhat_to_watch") else mapOf("continuation" to continuation))
+        if (continuation == null && !parseSignedIn(page)) throw GoogleAuthException("Your YouTube session has ended. Sign in again in Settings.")
+        HomePage(parseAccountVideos(page), parseBrowseContinuation(page))
+    }
+
     /** Reads a list page and follows its continuations, up to a sane number of pages. */
     private suspend fun <T> browseAll(browseId: String, parse: (JsonObject) -> List<T>): List<T> {
         var page = call("browse", mapOf("browseId" to browseId))
@@ -89,7 +102,8 @@ class GoogleAccount(
                 put("client", JsonObject().apply {
                     put("clientName", "WEB")
                     put("clientVersion", version)
-                    put("hl", locale.language.ifBlank { "en" })
+                    // Counts and durations are read out of display text, so ask for one known language.
+                    put("hl", "en")
                     put("gl", locale.country.ifBlank { "US" })
                 })
             })

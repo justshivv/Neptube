@@ -32,6 +32,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import app.neptube.AppContainer
 import app.neptube.data.model.PageToken
@@ -126,20 +128,22 @@ fun VideoGrid(
 ) {
     val nav = LocalNav.current
     val colors = NeptubeTheme.colors
+    val compact = isCompactWidth()
     gridState.OnBottomReached(onBottomReached = onLoadMore)
 
     val grid = @Composable {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 320.dp),
+            // Phones get one column of full-bleed artwork; wider windows get a grid of cards.
+            columns = if (compact) GridCells.Fixed(1) else GridCells.Adaptive(minSize = 320.dp),
             state = gridState,
             contentPadding = padding,
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             header()
             when {
                 state.loading && state.items.isEmpty() ->
-                    items(6, contentType = { "skeleton" }) { VideoCardSkeleton() }
+                    items(6, contentType = { "skeleton" }) { VideoCardSkeleton(edgeToEdge = compact) }
 
                 state.error != null && state.items.isEmpty() ->
                     item(span = { GridItemSpan(maxLineSpan) }) { ErrorState(state.error, onRetry) }
@@ -156,6 +160,7 @@ fun VideoGrid(
                             onMore = { nav.videoMenu(video) },
                             modifier = Modifier.animateItem(),
                             showAvatar = showAvatars,
+                            edgeToEdge = compact,
                         )
                     }
                     if (state.loadingMore) {
@@ -190,6 +195,13 @@ fun VideoGrid(
             },
         ) { grid() }
     }
+}
+
+/** True on phones held upright: the layouts there run edge to edge in a single column. */
+@Composable
+fun isCompactWidth(): Boolean {
+    val widthPx = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { widthPx.toDp() } < 600.dp
 }
 
 /** A header row that spans every column of the grid. */

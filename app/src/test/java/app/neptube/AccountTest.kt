@@ -2,6 +2,7 @@ package app.neptube
 
 import app.neptube.data.google.GoogleAccount
 import app.neptube.data.google.clockToSeconds
+import app.neptube.data.google.countFromText
 import app.neptube.data.google.parseAccountChannels
 import app.neptube.data.google.parseAccountPlaylists
 import app.neptube.data.google.parseAccountVideos
@@ -51,6 +52,32 @@ class AccountTest {
 
         assertNotNull(parseBrowseContinuation(page))
         assertFalse(parseSignedIn(page))
+    }
+
+    @Test
+    fun readsVideosFromARealFeedPage() {
+        val videos = parseAccountVideos(json(javaClass.getResource("/video-list-page.json")!!.readText()))
+
+        assertEquals(3, videos.size)
+        val first = videos.first()
+        assertEquals("i02ogbpGlyw", first.id)
+        assertEquals("Folding Bikes - Bikepacking for World Touring!", first.title)
+        assertEquals("hobocyclist", first.channelName)
+        assertEquals("UCj2e4WJGenNP6botVgAo0VA", first.channelId)
+        assertEquals(374, first.durationSeconds)
+        assertEquals(29_836, first.viewCount)
+        assertEquals("4 years ago", first.uploadedText)
+        assertTrue(first.thumbnailUrl!!.startsWith("https://i.ytimg.com/vi/i02ogbpGlyw/"))
+        assertTrue(first.channelAvatarUrl!!.startsWith("https://yt3.ggpht.com/"))
+    }
+
+    @Test
+    fun countText() {
+        assertEquals(29_836, countFromText("29,836 views"))
+        assertEquals(2_600_000, countFromText("2.6M views"))
+        assertEquals(29_000, countFromText("29K views"))
+        assertEquals(-1, countFromText("No views"))
+        assertEquals(-1, countFromText(null))
     }
 
     @Test

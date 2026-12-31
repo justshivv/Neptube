@@ -43,16 +43,27 @@ private fun JsonObject.textOf(key: String): String? {
 
 private fun String.absoluteUrl() = if (startsWith("//")) "https:$this" else this
 
-/** The largest image in a `thumbnails` or `sources` list found under this object. */
-private fun JsonObject.bestImage(): String? {
-    val lists = findAll("thumbnail").mapNotNull { it.getArray("thumbnails") } +
-        listOfNotNull(getArray("thumbnails")) +
-        findAll("image").mapNotNull { it.getArray("sources") }
-    return lists.firstOrNull { it.isNotEmpty() }
-        ?.mapNotNull { it as? JsonObject }
-        ?.maxByOrNull { it.getInt("width", 0) }
-        ?.getString("url")
-        ?.absoluteUrl()
+/** The largest entry of a `thumbnails` or `sources` list. */
+private fun JsonArray?.largest(): String? =
+    this?.mapNotNull { it as? JsonObject }?.maxByOrNull { it.getInt("width", 0) }?.getString("url")?.absoluteUrl()
+
+/** The image held directly under [key], in the older `{thumbnails: []}` form. */
+private fun JsonObject.thumbnailOf(key: String): String? = getObject(key)?.getArray("thumbnails").largest()
+
+/** The first image anywhere below this object, in the newer `{image: {sources: []}}` form. */
+private fun JsonObject.imageBelow(): String? = findAll("image").firstNotNullOfOrNull { it.getArray("sources").largest() }
+
+/** "29,836 views", "2.6M views" or "1.2K" to a number; -1 when the text holds none. */
+internal fun countFromText(text: String?): Long {
+    val match = Regex("""(\d[\d.,]*)\s*([KMB])?""", RegexOption.IGNORE_CASE).find(text ?: return -1) ?: return -1
+    val digits = match.groupValues[1]
+    val scale = when (match.groupValues[2].uppercase()) {
+        "K" -> 1_000.0
+        "M" -> 1_000_000.0
+        "B" -> 1_000_000_000.0
+        else -> return digits.filter(Char::isDigit).toLongOrNull() ?: -1
+    }
+    return ((digits.replace(",", "").toDoubleOrNull() ?: return -1) * scale).toLong()
 }
 
 private fun JsonObject.firstChannelId(): String? =
@@ -74,7 +85,29 @@ private fun JsonObject.lockupRows(): List<List<String>> =
         (row as? JsonObject)?.getArray("metadataParts").orEmpty().mapNotNull { (it as? JsonObject)?.textOf("text") }
     }
 
+/**
+ * Videos from any list page: a home feed, a playlist, search results. Three generations of
+ * item are in use on YouTube at once, so all three are read. Ads and shorts shelves use other
+ * item kinds and are left out simply by not being looked for.
+ */
 internal fun parseAccountVideos(json: JsonObject): List<VideoItem> {
+    val feed = (json.findAll("videoRenderer") + json.findAll("gridVideoRenderer") + json.findAll("compactVideoRenderer")).mapNotNull { item ->
+        val id = item.getString("videoId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val byline = listOf("ownerText", "longBylineText", "shortBylineText").firstOrNull { item.textOf(it) != null }
+        val live = item.findAll("metadataBadgeRenderer").any { it.getString("style") == "BADGE_STYLE_TYPE_LIVE_NOW" }
+        VideoItem(
+            id = id,
+            title = item.textOf("title").orEmpty(),
+            channelName = byline?.let { item.textOf(it) }.orEmpty(),
+            channelId = byline?.let { item.getObject(it)?.firstChannelId() },
+            thumbnailUrl = item.thumbnailOf("thumbnail") ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            channelAvatarUrl = item.findAll("channelThumbnailWithLinkRenderer").firstOrNull()?.thumbnailOf("thumbnail"),
+            durationSeconds = clockToSeconds(item.textOf("lengthText")),
+            viewCount = if (live) -1 else countFromText(item.textOf("viewCountText") ?: item.textOf("shortViewCountText")),
+            uploadedText = item.textOf("publishedTimeText"),
+            isLive = live,
+        )
+    }
     val classic = json.findAll("playlistVideoRenderer").mapNotNull { item ->
         val id = item.getString("videoId") ?: return@mapNotNull null
         // Deleted and private videos come back without an owner.
@@ -84,7 +117,7 @@ internal fun parseAccountVideos(json: JsonObject): List<VideoItem> {
             title = item.textOf("title").orEmpty(),
             channelName = owner,
             channelId = item.getObject("shortBylineText")?.firstChannelId(),
-            thumbnailUrl = item.bestImage() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            thumbnailUrl = item.thumbnailOf("thumbnail") ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
             durationSeconds = item.getString("lengthSeconds")?.toLongOrNull() ?: -1,
         )
     }
@@ -93,19 +126,22 @@ internal fun parseAccountVideos(json: JsonObject): List<VideoItem> {
         val id = item.getString("contentId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val rows = item.lockupRows()
         val owner = rows.firstOrNull()?.firstOrNull() ?: return@mapNotNull null
+        val facts = rows.getOrNull(1).orEmpty()
         VideoItem(
             id = id,
             title = item.lockupTitle().orEmpty(),
             channelName = owner,
             channelId = item.getObject("metadata")?.firstChannelId(),
-            thumbnailUrl = item.getObject("contentImage")?.bestImage() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            thumbnailUrl = item.getObject("contentImage")?.imageBelow() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            channelAvatarUrl = item.findAll("avatarViewModel").firstOrNull()?.imageBelow(),
             durationSeconds = item.findAll("thumbnailBadgeViewModel").firstNotNullOfOrNull { badge ->
                 clockToSeconds(badge.getString("text")).takeIf { it >= 0 }
             } ?: -1,
-            uploadedText = rows.getOrNull(1)?.lastOrNull()?.takeIf { rows[1].size > 1 },
+            viewCount = countFromText(facts.firstOrNull()),
+            uploadedText = facts.lastOrNull()?.takeIf { facts.size > 1 },
         )
     }
-    return (classic + lockups).distinctBy { it.id }
+    return (feed + classic + lockups).distinctBy { it.id }
 }
 
 internal fun parseAccountPlaylists(json: JsonObject): List<PlaylistItem> {
@@ -115,7 +151,7 @@ internal fun parseAccountPlaylists(json: JsonObject): List<PlaylistItem> {
         PlaylistItem(
             id = id,
             title = item.lockupTitle().orEmpty(),
-            thumbnailUrl = item.getObject("contentImage")?.bestImage(),
+            thumbnailUrl = item.getObject("contentImage")?.imageBelow(),
             videoCount = item.findAll("thumbnailBadgeViewModel").firstNotNullOfOrNull { badge ->
                 badge.getString("text")?.filter(Char::isDigit)?.toLongOrNull()
             } ?: -1,
@@ -126,7 +162,7 @@ internal fun parseAccountPlaylists(json: JsonObject): List<PlaylistItem> {
         PlaylistItem(
             id = id,
             title = item.textOf("title").orEmpty(),
-            thumbnailUrl = item.bestImage(),
+            thumbnailUrl = item.thumbnailOf("thumbnail") ?: item.findAll("thumbnail").firstNotNullOfOrNull { it.getArray("thumbnails").largest() },
             videoCount = (item.textOf("videoCountText") ?: item.getString("videoCount"))?.filter(Char::isDigit)?.toLongOrNull() ?: -1,
         )
     }
@@ -137,7 +173,7 @@ internal fun parseAccountChannels(json: JsonObject): List<ChannelItem> =
     (json.findAll("channelRenderer") + json.findAll("gridChannelRenderer")).mapNotNull { item ->
         val id = item.getString("channelId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val name = item.textOf("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        ChannelItem(id = id, name = name, avatarUrl = item.bestImage())
+        ChannelItem(id = id, name = name, avatarUrl = item.thumbnailOf("thumbnail"))
     }.distinctBy { it.id }
 
 /** The handle for the next page of a list, when there is one. */
@@ -156,5 +192,5 @@ internal fun parseSignedIn(json: JsonObject): Boolean =
 internal fun parseProfile(json: JsonObject): GoogleProfile? {
     val header = json.findAll("activeAccountHeaderRenderer").firstOrNull() ?: return null
     val name = header.textOf("accountName")?.takeIf { it.isNotBlank() } ?: return null
-    return GoogleProfile(name, header.getObject("accountPhoto")?.bestImage() ?: header.bestImage())
+    return GoogleProfile(name, header.thumbnailOf("accountPhoto"))
 }

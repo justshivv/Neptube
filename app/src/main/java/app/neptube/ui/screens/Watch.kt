@@ -67,12 +67,13 @@ import androidx.media3.common.Player
 import app.neptube.data.model.Comment
 import app.neptube.data.model.FeedEntry
 import app.neptube.player.PlayerUiState
-import app.neptube.ui.components.AmbientBackground
 import app.neptube.ui.components.Avatar
 import app.neptube.ui.components.ChannelRow
 import app.neptube.ui.components.PlaylistRow
 import app.neptube.ui.components.SectionHeader
 import app.neptube.ui.components.SubscribeButton
+import app.neptube.ui.components.VideoCard
+import app.neptube.ui.components.VideoCardSkeleton
 import app.neptube.ui.components.VideoRow
 import app.neptube.ui.components.VideoRowSkeleton
 import app.neptube.ui.components.formatCount
@@ -168,7 +169,7 @@ fun WatchScreen(
             .background(colors.background),
     ) {
         val backdrop = rememberLayerBackdrop()
-        AmbientBackground(Modifier.layerBackdrop(backdrop), intensity = 1.25f)
+        Box(Modifier.fillMaxSize().background(colors.background).layerBackdrop(backdrop))
 
         Column(Modifier.fillMaxSize()) {
             // Black behind the status bar, so its icons sit on the same field as the video.
@@ -184,6 +185,7 @@ fun WatchScreen(
 @Composable
 private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: WatchActions) {
     val nav = LocalNav.current
+    val compact = isCompactWidth()
     val colors = NeptubeTheme.colors
     val video = state.video ?: return
     val details = state.details
@@ -282,11 +284,24 @@ private fun WatchDetails(state: PlayerUiState, extras: WatchExtras, actions: Wat
 
         item("up-next-header") { SectionHeader("Up next", Modifier.padding(top = 8.dp)) }
         if (details == null && state.error == null) {
-            items(4, key = { "related-skeleton-$it" }) { VideoRowSkeleton() }
+            items(4, key = { "related-skeleton-$it" }) {
+                if (compact) VideoCardSkeleton(Modifier.padding(bottom = 16.dp), edgeToEdge = true) else VideoRowSkeleton()
+            }
         }
         items(details?.related.orEmpty(), key = { it.key }, contentType = { it::class }) { entry ->
             when (entry) {
-                is FeedEntry.Video -> VideoRow(entry.video, { nav.playVideo(entry.video, state.queue) }, { nav.videoMenu(entry.video) })
+                is FeedEntry.Video -> if (compact) {
+                    VideoCard(
+                        video = entry.video,
+                        onClick = { nav.playVideo(entry.video, state.queue) },
+                        onChannelClick = null,
+                        onMore = { nav.videoMenu(entry.video) },
+                        modifier = Modifier.padding(bottom = 16.dp),
+                        edgeToEdge = true,
+                    )
+                } else {
+                    VideoRow(entry.video, { nav.playVideo(entry.video, state.queue) }, { nav.videoMenu(entry.video) })
+                }
                 is FeedEntry.Channel -> ChannelRow(entry.channel, {
                     actions.stage.collapse()
                     nav.openChannel(entry.channel.id)
@@ -316,8 +331,8 @@ private fun LikeCount(likes: Long) {
 private fun Description(html: String) {
     val colors = NeptubeTheme.colors
     var expanded by rememberSaveable(html) { mutableStateOf(false) }
-    val text = remember(html, colors.primaryText) {
-        AnnotatedString.fromHtml(html, linkStyles = TextLinkStyles(SpanStyle(color = colors.primaryText)))
+    val text = remember(html, colors.link) {
+        AnnotatedString.fromHtml(html, linkStyles = TextLinkStyles(SpanStyle(color = colors.link)))
     }
     Column(
         Modifier
