@@ -53,8 +53,12 @@ bounces.
   uploader wrote (video titles, comments, descriptions).
 - Body text contrast is at least 4.5:1 in both themes.
 - No side-stripe borders, gradient text, eyebrow labels or cards inside cards.
-- Pages move sideways: deeper comes in from the right, back leaves to the right and follows
-  the finger on a back swipe. Tabs only fade.
+- Pages stack like cards and stay solid while they move: a deeper page slides in from the
+  right over the one before it, and back slides it off to the right. No cross-fades between
+  pages. Tabs only fade.
+- A back swipe is followed by the finger: pages slide with it, and the watch page is pulled
+  down and shrinks before it drops into the mini player.
+- A page opened from a tab keeps that tab marked in the dock.
 - Native screens everywhere. The only web page is Google's sign-in form.
 
 ## Not this

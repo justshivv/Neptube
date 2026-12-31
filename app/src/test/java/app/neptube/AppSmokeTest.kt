@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import app.neptube.player.PlaybackService
 import app.neptube.ui.DeepLink
 import app.neptube.ui.NeptubeRoot
@@ -124,6 +125,37 @@ class AppSmokeTest {
         assertTrue(state.expanded)
         // The watch page is up: its Up next section only exists there.
         assertTrue(compose.onAllNodesWithText("Up next").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun backClosesTheWatchPageIntoTheMiniPlayer() {
+        compose.setContent { NeptubeRoot(container, link = DeepLink.Video("dQw4w9WgXcQ")) }
+        compose.waitForIdle()
+        assertTrue(container.player.state.value.expanded)
+
+        Espresso.pressBack()
+        compose.waitForIdle()
+        assertTrue(!container.player.state.value.expanded)
+        // Still on Home underneath, with nothing left of the watch page.
+        compose.onNodeWithText("Neptube").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Up next").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun backStepsOutOfASettingsPageThenOutOfSettings() {
+        compose.setContent { NeptubeRoot(container) }
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Playback").performClick()
+        compose.onNodeWithText("Highest quality").assertIsDisplayed()
+
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Highest quality").fetchSemanticsNodes().isEmpty())
+
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Neptube").assertIsDisplayed()
     }
 
     @Test

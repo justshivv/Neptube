@@ -6,7 +6,12 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.CancellationException
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -254,7 +259,11 @@ private fun Shell(
     val container = LocalContainer.current
     val entry by navController.currentBackStackEntryAsState()
     val destination = entry?.destination
-    val selectedTab = TabDests.indexOfFirst { destination?.hasRoute(it::class) == true }
+    val currentTab = TabDests.indexOfFirst { destination?.hasRoute(it::class) == true }
+    // A page opened from a tab still belongs to it, so that tab stays marked in the dock.
+    var owningTab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(currentTab) { if (currentTab >= 0) owningTab = currentTab }
+    val selectedTab = if (currentTab >= 0) currentTab else owningTab
     val immersiveRoute = destination?.hasRoute(SearchDest::class) == true || destination?.hasRoute(SettingsDest::class) == true ||
         destination?.hasRoute(SignInDest::class) == true
 
@@ -297,7 +306,8 @@ private fun Shell(
             AnimatedVisibility(
                 visible = expanded,
                 enter = slideInVertically(Motion.liquid()) { it } + fadeIn(Motion.standard(Motion.Quick)),
-                exit = slideOutVertically(Motion.standard()) { it } + fadeOut(Motion.standard()),
+                // Leaves the way it came, downwards into the mini player, without fading on the way.
+                exit = slideOutVertically(Motion.standard(PageMs)) { it },
             ) {
                 WatchHost(playerState, player, pip, fullscreen, onSave = { onMenu(it, true) })
             }
@@ -307,27 +317,26 @@ private fun Shell(
         NavHost(
             navController = navController,
             startDestination = HomeDest,
-            // Going deeper, the new page comes in from the right over the old one. Going back, the
-            // page being left slides off to the right and shrinks a little while the one beneath
-            // moves in from the left; a back swipe drives the same motion with the finger.
+            // Pages stack like cards. Going deeper, the new page slides in from the right over the
+            // old one, which drifts a little to the left. Going back is the same motion reversed:
+            // the top page slides off to the right and uncovers the one beneath. Both pages stay
+            // solid throughout, and a back swipe moves the top page with the finger.
             // Switching between tabs is not a move in either direction, so it only fades.
             enterTransition = {
                 if (betweenTabs()) fadeIn(Motion.standard())
-                else slideInHorizontally(Motion.standard(PageMs)) { it / 5 } + fadeIn(Motion.standard())
+                else slideInHorizontally(Motion.standard(PageMs)) { it }
             },
             exitTransition = {
                 if (betweenTabs()) fadeOut(Motion.standard(Motion.Quick))
-                else slideOutHorizontally(Motion.standard(PageMs)) { -it / 10 } + fadeOut(Motion.standard(Motion.Quick))
+                else slideOutHorizontally(Motion.standard(PageMs)) { -it / 4 } + fadeOut(Motion.standard(PageMs), targetAlpha = UnderAlpha)
             },
             popEnterTransition = {
                 if (betweenTabs()) fadeIn(Motion.standard())
-                else slideInHorizontally(Motion.standard(PageMs)) { -it / 10 } + fadeIn(Motion.standard())
+                else slideInHorizontally(Motion.standard(PageMs)) { -it / 4 } + fadeIn(Motion.standard(PageMs), initialAlpha = UnderAlpha)
             },
             popExitTransition = {
                 if (betweenTabs()) fadeOut(Motion.standard(Motion.Quick))
-                else slideOutHorizontally(Motion.standard(PageMs)) { it / 3 } +
-                    scaleOut(Motion.standard(PageMs), targetScale = 0.94f) +
-                    fadeOut(Motion.standard())
+                else slideOutHorizontally(Motion.standard(PageMs)) { it }
             },
         ) {
             composable<HomeDest> { HomeRoute() }
@@ -462,7 +471,10 @@ fun AppFrame(
     }
 }
 
-private const val PageMs = 320
+private const val PageMs = 360
+
+/** How faint the page underneath gets while another covers it. It sits on its own background colour, so nothing shows through. */
+private const val UnderAlpha = 0.55f
 
 private fun NavBackStackEntry.isTab() = TabDests.any { destination.hasRoute(it::class) }
 
@@ -500,8 +512,18 @@ private fun WatchHost(
     var comments by remember(video.id) { mutableStateOf(CommentsState()) }
     var showOptions by remember { mutableStateOf(false) }
 
-    BackHandler {
-        if (fullscreen.active) fullscreen.toggle() else container.player.setExpanded(false)
+    // A back swipe pulls the page down and shrinks it a little while the finger moves, so it is
+    // clear where it is going; letting go finishes the move into the mini player.
+    val pull = remember { Animatable(0f) }
+    PredictiveBackHandler { events ->
+        val closing = !fullscreen.active
+        try {
+            events.collect { if (closing) pull.snapTo(it.progress) }
+            if (closing) container.player.setExpanded(false) else fullscreen.toggle()
+        } catch (cancelled: CancellationException) {
+            scope.launch { pull.animateTo(0f, Motion.settle()) }
+            throw cancelled
+        }
     }
 
     val actions = remember(video, subscribed, watchLater, containing, comments.open, fullscreen) {
@@ -555,6 +577,17 @@ private fun WatchHost(
         )
     }
 
+    val pullModifier = Modifier.fillMaxSize().graphicsLayer {
+        val amount = pull.value
+        if (amount > 0f) {
+            translationY = size.height * 0.08f * amount
+            scaleX = 1f - 0.07f * amount
+            scaleY = scaleX
+            shape = RoundedCornerShape((30f * amount).dp)
+            clip = true
+        }
+    }
+    Box(pullModifier) {
     WatchScreen(
         state = shown,
         player = player,
@@ -567,6 +600,7 @@ private fun WatchHost(
         actions = actions,
         fullscreen = fullscreen.active,
     )
+    }
 
     if (showOptions) {
         PlaybackOptionsSheet(

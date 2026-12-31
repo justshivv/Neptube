@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.ui.unit.Dp
 import app.neptube.ui.components.ChoiceRow
 import app.neptube.ui.components.NeptubeSwitch
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -231,15 +232,21 @@ fun SettingsScreen(
             page,
             Modifier.fillMaxSize(),
             transitionSpec = {
-                // Going in, the new page comes from the right; coming back, from the left.
-                val into = if (targetState == SettingsPage.Overview) -1 else 1
-                (slideInHorizontally(Motion.standard(Motion.Slow)) { it / 5 * into } + fadeIn(Motion.standard())) togetherWith
-                    (slideOutHorizontally(Motion.standard(Motion.Slow)) { -it / 8 * into } + fadeOut(Motion.standard(Motion.Quick)))
+                // The same motion as moving between screens: a page slides in over the first page
+                // from the right, and slides back off to the right to uncover it.
+                val back = targetState == SettingsPage.Overview
+                val motion = Motion.standard<IntOffset>(360)
+                if (back) {
+                    (slideInHorizontally(motion) { -it / 4 } togetherWith slideOutHorizontally(motion) { it }).apply { targetContentZIndex = -1f }
+                } else {
+                    (slideInHorizontally(motion) { it } togetherWith slideOutHorizontally(motion) { -it / 4 }).apply { targetContentZIndex = 1f }
+                }
             },
             label = "settingsPage",
         ) { shown ->
             LazyColumn(
-                Modifier.fillMaxSize(),
+                // Solid, so the page beneath does not show through while this one slides over it.
+                Modifier.fillMaxSize().background(NeptubeTheme.colors.background),
                 contentPadding = padding,
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
