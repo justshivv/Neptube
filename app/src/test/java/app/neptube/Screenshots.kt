@@ -6,6 +6,10 @@ import android.graphics.Paint
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import app.neptube.data.WatchedVideo
 import app.neptube.data.db.PlaylistSummary
@@ -221,6 +225,19 @@ class Screenshots {
         HomeScreen(state, DiscoverTopics[2], DiscoverTopics, {}, {}, {}, {})
 
     @Test fun home() = capture("home") { Framed(0) { Home() } }
+
+    /** Scrolling a feed up and back down changes the dock's shape twice, with the animations run to the end. */
+    @Test
+    fun dockSurvivesScrollingBothWays() {
+        compose.setContent { NeptubeTheme(themeMode = ThemeMode.Dark) { Framed(0) { Home() } } }
+        repeat(3) {
+            compose.onRoot().performTouchInput { swipeUp(startY = centerY, endY = top + 40f) }
+            compose.waitForIdle()
+            compose.onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 40f) }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Library").assertExists()
+    }
 
     /** The dock as it looks after swiping up through the feed. */
     @Test fun homeScrolled() = capture("home-scrolled") { Framed(0, mini = null, pilled = true) { Home() } }

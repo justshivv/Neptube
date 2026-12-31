@@ -398,7 +398,10 @@ fun AppFrame(
     }
     // A new tab starts at the top of its page, so the dock starts settled.
     LaunchedEffect(selectedTab, showTabs) { if (!startPilled) pilled = false }
-    val pill by animateFloatAsState(if (pilled && !darkChrome) 1f else 0f, Motion.liquid(), label = "dockPill")
+    // The value sizes paddings and corners, which cannot go negative, so the spring must not
+    // overshoot either end. It is critically damped, and clamped in case it is ever changed.
+    val pillSpring by animateFloatAsState(if (pilled && !darkChrome) 1f else 0f, Motion.settle(), label = "dockPill")
+    val pill = pillSpring.coerceIn(0f, 1f)
     val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
     Box(Modifier.fillMaxSize().background(colors.background)) {

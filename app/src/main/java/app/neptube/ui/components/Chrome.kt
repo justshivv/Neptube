@@ -187,6 +187,7 @@ data class NavTab(val label: String, val icon: ImageVector, val selectedIcon: Im
 @Composable
 fun DockSurface(solid: Boolean, pill: Float, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = NeptubeTheme.colors
+    @Suppress("NAME_SHADOWING") val pill = pill.coerceIn(0f, 1f)
     Box(modifier.fillMaxWidth()) {
         if (solid) {
             Column(Modifier.fillMaxWidth().background(Color.Black), content = content)
@@ -218,6 +219,7 @@ fun TabBar(
     pill: Float = 0f,
 ) {
     val colors = NeptubeTheme.colors
+    @Suppress("NAME_SHADOWING") val pill = pill.coerceIn(0f, 1f)
     val highlightShape = RoundedCornerShape(18.dp + 7.dp * pill)
     Row(modifier.fillMaxWidth().height(TabBarHeight), horizontalArrangement = Arrangement.Center) {
         Row(
