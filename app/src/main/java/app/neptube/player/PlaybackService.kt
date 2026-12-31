@@ -8,8 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -21,7 +20,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.neptube.MainActivity
 import app.neptube.NeptubeApp
-import app.neptube.data.youtube.OkHttpDownloader
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -35,14 +33,22 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val http = (application as NeptubeApp).container.mediaHttpClient
-        val dataSourceFactory = DefaultDataSource.Factory(
-            this,
-            OkHttpDataSource.Factory(http).setUserAgent(OkHttpDownloader.USER_AGENT),
-        )
+        val media = (application as NeptubeApp).container.mediaCache
+
+        // Start as soon as half a second is buffered. The default waits longer, which shows as
+        // a pause at the start of every short.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500,
+            )
+            .build()
 
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(NeptubeMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(NeptubeMediaSourceFactory(media.upstream, media.cached))
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -119,13 +125,17 @@ class PlaybackService : MediaSessionService() {
  * most formats that way when no adaptive manifest is available.
  */
 @OptIn(UnstableApi::class)
-private class NeptubeMediaSourceFactory(dataSourceFactory: DataSource.Factory) : MediaSource.Factory {
-    private val default = DefaultMediaSourceFactory(dataSourceFactory)
-    private val progressive = ProgressiveMediaSource.Factory(dataSourceFactory)
+private class NeptubeMediaSourceFactory(network: DataSource.Factory, cached: DataSource.Factory) : MediaSource.Factory {
+    private val default = DefaultMediaSourceFactory(network)
+    // Plain files go through the cache, so a start that was preloaded plays from disk.
+    private val progressive = ProgressiveMediaSource.Factory(cached)
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
         val uri = mediaItem.localConfiguration?.uri
-        if (uri?.scheme != PlaybackService.MERGED_SCHEME) return default.createMediaSource(mediaItem)
+        if (uri?.scheme != PlaybackService.MERGED_SCHEME) {
+            val file = mediaItem.localConfiguration?.mimeType == null && (uri?.scheme == "https" || uri?.scheme == "http")
+            return if (file) progressive.createMediaSource(mediaItem) else default.createMediaSource(mediaItem)
+        }
 
         val parts = listOfNotNull(
             uri.getQueryParameter(PlaybackService.PARAM_VIDEO),

@@ -73,13 +73,27 @@ fun GlassSurface(
     shape: CornerBasedShape = CircleShape,
     tint: Color = Color.Unspecified,
     blurRadius: Dp = 10.dp,
+    /** A bar fixed to a screen edge: frosted, without the lens, rim or shadow of a floating piece. */
+    flat: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = NeptubeTheme.colors
     val backdrop = LocalBackdrop.current
     val opaque = backdrop == null || LocalReduceTransparency.current || !supportsLiveGlass
 
-    val surface = if (opaque) {
+    val surface = if (opaque && flat) {
+        modifier.background(colors.background)
+    } else if (flat) {
+        modifier.drawBackdrop(
+            backdrop = backdrop!!,
+            shape = { shape },
+            effects = { blur(blurRadius.toPx()) },
+            highlight = null,
+            shadow = null,
+            // Heavier than floating glass: labels have to read over any artwork scrolling beneath.
+            onDrawSurface = { drawRect(colors.background.copy(alpha = if (colors.isDark) 0.72f else 0.78f)) },
+        )
+    } else if (opaque) {
         modifier
             .shadow(elevation = 10.dp, shape = shape, clip = false)
             .clip(shape)

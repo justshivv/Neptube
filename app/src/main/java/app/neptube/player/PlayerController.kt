@@ -1,5 +1,8 @@
 package app.neptube.player
 
+import app.neptube.data.model.AudioOption
+import app.neptube.data.model.StreamOption
+import kotlinx.coroutines.coroutineScope
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
@@ -95,6 +98,7 @@ class PlayerController(
     private val library: LibraryRepository,
     private val sponsorBlock: SponsorBlockClient,
     private val settings: SettingsStore,
+    private val media: MediaCache,
     private val scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow(PlayerUiState())
@@ -150,12 +154,29 @@ class PlayerController(
         }
     }
 
-    /** Starts resolving a video that is likely to be played next, so the swipe to it feels instant. */
-    fun prefetch(video: VideoItem) {
+    /**
+     * Gets a video that is likely to be played next ready: its streams are looked up, and with
+     * [warm] its opening seconds are downloaded too, so the swipe to it starts playing at once.
+     */
+    fun prefetch(video: VideoItem, warm: Boolean = false) {
         if (video.id in prefetched || _state.value.video?.id == video.id) return
         if (prefetched.size >= PREFETCH_LIMIT) prefetched.remove(prefetched.keys.first())?.cancel()
-        prefetched[video.id] = scope.async { youtube.stream(video.id) }
+        prefetched[video.id] = scope.async {
+            youtube.stream(video.id).also { details -> if (warm) scope.launch { warmStart(details) } }
+        }
     }
+
+    private suspend fun warmStart(details: StreamDetails) {
+        val files = details.files(settings.current().maxVideoHeight) ?: return
+        coroutineScope {
+            files.video?.let { launch { media.warm(it.url, openingBytes(it.bitrate)) } }
+            files.audio?.let { launch { media.warm(it.url, AUDIO_WARM_BYTES) } }
+        }
+    }
+
+    /** About three seconds of picture, within sensible bounds when the bitrate is unknown or odd. */
+    private fun openingBytes(bitrate: Int): Long =
+        if (bitrate <= 0) 1_000_000L else (bitrate / 8L * 3).coerceIn(400_000L, 2_500_000L)
 
     /**
      * Plays [video]. With [shorts] the video loops and stays inside the Shorts pager; otherwise the
@@ -195,7 +216,8 @@ class PlayerController(
                     thumbnailUrl = (if (shorts) video.thumbnailUrl else null) ?: details.video.thumbnailUrl ?: video.thumbnailUrl,
                     isShort = shorts || video.isShort,
                 )
-                val item = details.toMediaItem(merged, prefs.maxVideoHeight)
+                // Shorts play from plain files: sharp from the first frame, and what was preloaded is used.
+                val item = details.toMediaItem(merged, prefs.maxVideoHeight, preferFiles = shorts)
                     ?: throw IllegalStateException("YouTube returned no playable stream for this video.")
 
                 val state = _state.value
@@ -395,7 +417,8 @@ class PlayerController(
 
     private companion object {
         const val TICK_MS = 400L
-        const val PREFETCH_LIMIT = 3
+        const val PREFETCH_LIMIT = 4
+        const val AUDIO_WARM_BYTES = 200_000L
         const val SAVE_INTERVAL_MS = 10_000L
         const val SKIP_GUARD_MS = 600L
         val NETWORK_ERRORS = setOf(
@@ -409,31 +432,14 @@ class PlayerController(
  * Picks the best source the stream offers: an adaptive HLS or DASH manifest when there is one
  * (the player then switches quality by itself), otherwise a matching video and audio file.
  */
-internal fun StreamDetails.toMediaItem(video: VideoItem, maxHeight: Int): MediaItem? {
+internal fun StreamDetails.toMediaItem(video: VideoItem, maxHeight: Int, preferFiles: Boolean = false): MediaItem? {
+    val files = files(maxHeight)
     val (uri, mimeType) = when {
+        preferFiles && files?.video != null -> files.uri() to null
         !hlsUrl.isNullOrEmpty() -> Uri.parse(hlsUrl) to MimeTypes.APPLICATION_M3U8
         !dashUrl.isNullOrEmpty() -> Uri.parse(dashUrl) to MimeTypes.APPLICATION_MPD
-        else -> {
-            val limit = if (maxHeight > 0) maxHeight else Int.MAX_VALUE
-            // H.264 decodes in hardware on practically every phone; prefer it when heights tie.
-            val picture = videoStreams
-                .filter { it.height <= limit }
-                .ifEmpty { videoStreams }
-                .maxWithOrNull(compareBy({ it.height }, { it.codec?.startsWith("avc") == true }, { it.bitrate }))
-            val sound = audioStreams.maxWithOrNull(compareBy({ it.mimeType.contains("mp4") }, { it.bitrate }))
-            when {
-                picture == null && sound == null -> return null
-                picture != null && !picture.videoOnly -> Uri.parse(picture.url) to null
-                else -> Uri.Builder()
-                    .scheme(PlaybackService.MERGED_SCHEME)
-                    .authority("stream")
-                    .apply {
-                        picture?.let { appendQueryParameter(PlaybackService.PARAM_VIDEO, it.url) }
-                        sound?.let { appendQueryParameter(PlaybackService.PARAM_AUDIO, it.url) }
-                    }
-                    .build() to null
-            }
-        }
+        files != null -> files.uri() to null
+        else -> return null
     }
 
     val metadata = MediaMetadata.Builder()
@@ -455,4 +461,35 @@ internal fun StreamDetails.toMediaItem(video: VideoItem, maxHeight: Int): MediaI
         .setMediaMetadata(metadata)
         .setRequestMetadata(request)
         .build()
+}
+
+/** The picture file and the sound file to play together. [audio] is null when the picture carries its own sound. */
+internal class StreamFiles(val video: StreamOption?, val audio: AudioOption?) {
+    fun uri(): Uri = when {
+        video != null && audio == null -> Uri.parse(video.url)
+        else -> Uri.Builder()
+            .scheme(PlaybackService.MERGED_SCHEME)
+            .authority("stream")
+            .apply {
+                video?.let { appendQueryParameter(PlaybackService.PARAM_VIDEO, it.url) }
+                audio?.let { appendQueryParameter(PlaybackService.PARAM_AUDIO, it.url) }
+            }
+            .build()
+    }
+}
+
+/** The best plain files within [maxHeight], or null when the stream offers none. */
+internal fun StreamDetails.files(maxHeight: Int): StreamFiles? {
+    val limit = if (maxHeight > 0) maxHeight else Int.MAX_VALUE
+    // H.264 decodes in hardware on practically every phone; prefer it when heights tie.
+    val picture = videoStreams
+        .filter { it.height <= limit }
+        .ifEmpty { videoStreams }
+        .maxWithOrNull(compareBy({ it.height }, { it.codec?.startsWith("avc") == true }, { it.bitrate }))
+    val sound = audioStreams.maxWithOrNull(compareBy({ it.mimeType.contains("mp4") }, { it.bitrate }))
+    return when {
+        picture == null && sound == null -> null
+        picture != null && !picture.videoOnly -> StreamFiles(picture, null)
+        else -> StreamFiles(picture, sound)
+    }
 }

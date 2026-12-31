@@ -10,6 +10,7 @@ import app.neptube.data.model.ShortsHandoff
 import app.neptube.data.settings.SettingsStore
 import app.neptube.data.sponsorblock.SponsorBlockClient
 import app.neptube.data.youtube.YouTubeRepository
+import app.neptube.player.MediaCache
 import app.neptube.player.PlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,8 @@ class AppContainer(context: Context) {
     val library = LibraryRepository(database, youtube, settings)
     val sponsorBlock = SponsorBlockClient(httpClient)
     val google = GoogleAccount(httpClient, settings, SessionVault(settings, KeystoreSecretBox()))
-    val player = PlayerController(context, youtube, library, sponsorBlock, settings, appScope)
+    val mediaCache = MediaCache(context, mediaHttpClient)
+    val player = PlayerController(context, youtube, library, sponsorBlock, settings, mediaCache, appScope)
 
     /** Set just before navigating to the Shorts pager with a fixed list. */
     @Volatile var shortsHandoff = ShortsHandoff()

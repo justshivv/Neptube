@@ -54,6 +54,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.neptube.data.model.VideoItem
 import app.neptube.ui.glass.GlassIconButton
@@ -126,11 +130,32 @@ fun BoxScope.DetailTopBar(onBack: () -> Unit, title: String? = null, actions: @C
 data class NavTab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
 
 /**
- * Floating tab bar: a glass capsule holding the tabs, with search as its own glass button
- * beside it. A highlight slides behind the selected tab.
+ * The surface at the bottom of the screen that holds the mini player and the tab bar. It is
+ * one full-width piece fixed to the bottom edge, frosted so the page shows through as it
+ * scrolls. Over video it turns solid black instead.
  */
 @Composable
-fun GlassNavBar(
+fun DockSurface(solid: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val colors = NeptubeTheme.colors
+    Box(modifier.fillMaxWidth()) {
+        if (solid) {
+            Column(Modifier.fillMaxWidth().background(Color.Black), content = content)
+        } else {
+            GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(0.dp), blurRadius = 22.dp, flat = true) {
+                Column(Modifier.fillMaxWidth(), content = content)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.hairline))
+    }
+}
+
+/**
+ * The tab bar: evenly spaced destinations, then search at the end. A highlight covers the whole
+ * selected tab, icon and label together, and slides across when the selection changes. Search
+ * is an action, not a tab, so it is never highlighted.
+ */
+@Composable
+fun TabBar(
     tabs: List<NavTab>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
@@ -138,18 +163,22 @@ fun GlassNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = NeptubeTheme.colors
-    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp).height(NavBarHeight), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        GlassSurface(Modifier.weight(1f).fillMaxHeight()) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
+    Row(modifier.fillMaxWidth().height(TabBarHeight), horizontalArrangement = Arrangement.Center) {
+        Row(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight().padding(start = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 val tabWidth = maxWidth / tabs.size
                 if (selectedIndex >= 0) {
-                    val x by animateDpAsState(tabWidth * selectedIndex, Motion.liquid(), label = "tabIndicator")
+                    val x by animateDpAsState(tabWidth * selectedIndex, Motion.liquid(), label = "tabHighlight")
                     Box(
                         Modifier
                             .offset(x = x)
                             .width(tabWidth)
                             .fillMaxHeight()
-                            .clip(CircleShape)
+                            .padding(horizontal = TabHighlightInset, vertical = 6.dp)
+                            .clip(TabHighlightShape)
                             .background(colors.ink.copy(alpha = if (colors.isDark) 0.14f else 0.09f)),
                     )
                 }
@@ -157,42 +186,59 @@ fun GlassNavBar(
                     tabs.forEachIndexed { index, tab ->
                         val selected = index == selectedIndex
                         val interaction = remember { MutableInteractionSource() }
+                        val tint by animateColorAsState(if (selected) colors.ink else colors.muted, Motion.standard(), label = "tabTint")
                         Column(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .pressScale(interaction, pressedScale = 0.9f)
-                                .clip(CircleShape)
+                                .pressScale(interaction, pressedScale = 0.92f)
                                 .clickable(interaction, indication = null, role = Role.Tab) { onSelect(index) }
-                                .semantics { this.selected = selected },
+                                .semantics { this.selected = selected }
+                                // The label is laid out inside the highlight, so it can never run past its edge.
+                                .padding(horizontal = TabHighlightInset + 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            val tint = if (selected) colors.ink else colors.muted
-                            Icon(if (selected) tab.selectedIcon else tab.icon, null, Modifier.size(22.dp), tint = tint)
+                            Icon(if (selected) tab.selectedIcon else tab.icon, null, Modifier.size(24.dp), tint = tint)
                             Text(
                                 tab.label,
-                                Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp),
-                                style = Type.Caption,
+                                Modifier.padding(top = 3.dp),
+                                style = Type.Caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
                                 color = tint,
                                 maxLines = 1,
                                 softWrap = false,
-                                // Four tabs share the capsule; long labels step down rather than clip.
-                                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
+                                // A long label steps down in size on a narrow phone rather than clip.
+                                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.5.sp, stepSize = 0.25.sp),
                             )
                         }
                     }
                 }
             }
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .pressScale(interaction, pressedScale = 0.9f)
+                    .clip(CircleShape)
+                    .clickable(interaction, indication = null, role = Role.Button, onClick = onSearch),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Search, "Search", Modifier.size(26.dp), tint = colors.ink)
+            }
         }
-        GlassIconButton(Icons.Rounded.Search, "Search", onSearch, size = NavBarHeight)
     }
 }
 
-val NavBarHeight = 64.dp
-val MiniPlayerHeight = 64.dp
+private val TabHighlightInset = 3.dp
+private val TabHighlightShape = RoundedCornerShape(18.dp)
 
-/** The collapsed player: artwork, title, play/pause and close, with progress along the bottom edge. */
+val TabBarHeight = 62.dp
+val MiniPlayerHeight = 60.dp
+
+/**
+ * The collapsed player, as the top row of the dock: artwork, title, play/pause and close,
+ * with progress drawn along its top edge.
+ */
 @Composable
 fun MiniPlayer(
     video: VideoItem,
@@ -204,37 +250,26 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val colors = NeptubeTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    GlassSurface(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(MiniPlayerHeight)
-            .pressScale(interaction, pressedScale = 0.98f)
-            .clip(MiniPlayerShape)
-            .clickable(interaction, indication = null, onClickLabel = "Open player", onClick = onExpand),
-        shape = MiniPlayerShape,
-    ) {
-        Row(Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            NetworkImage(video.thumbnailUrl, null, Modifier.height(48.dp).aspectRatio(16f / 9f), RoundedCornerShape(14.dp))
+    Box(modifier.fillMaxWidth().height(MiniPlayerHeight).clickable(onClickLabel = "Open player", onClick = onExpand)) {
+        Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            NetworkImage(video.thumbnailUrl, null, Modifier.height(42.dp).aspectRatio(16f / 9f), RoundedCornerShape(8.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(video.title, style = Type.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(video.title, style = Type.BodyStrong, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(video.channelName, style = Type.Label, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = onTogglePlay) {
-                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", Modifier.size(28.dp))
+                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", Modifier.size(28.dp), tint = colors.ink)
             }
             IconButton(onClick = onClose) {
                 Icon(Icons.Rounded.Close, "Close player", Modifier.size(22.dp), tint = colors.muted)
             }
         }
-        Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 22.dp).fillMaxWidth().height(2.dp)) {
-            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(colors.accent))
+        Box(Modifier.align(Alignment.TopStart).fillMaxWidth().height(2.dp).background(colors.ink.copy(alpha = 0.12f))) {
+            Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(colors.accent))
         }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.hairline))
     }
 }
-
-private val MiniPlayerShape = RoundedCornerShape(24.dp)
 
 /** Large display title at the top of a tab's scrolling content. */
 @Composable

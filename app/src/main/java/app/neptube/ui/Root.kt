@@ -60,6 +60,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -81,11 +84,12 @@ import app.neptube.data.settings.Settings
 import app.neptube.data.settings.SkipCategory
 import app.neptube.player.PlayerEvent
 import app.neptube.player.PlayerUiState
-import app.neptube.ui.components.GlassNavBar
+import app.neptube.ui.components.DockSurface
+import app.neptube.ui.components.TabBar
+import app.neptube.ui.components.TabBarHeight
 import app.neptube.ui.components.LocalBottomChromeHeight
 import app.neptube.ui.components.MiniPlayer
 import app.neptube.ui.components.MiniPlayerHeight
-import app.neptube.ui.components.NavBarHeight
 import app.neptube.ui.components.NavTab
 import app.neptube.ui.glass.LocalBackdrop
 import app.neptube.ui.screens.ChannelRoute
@@ -328,16 +332,16 @@ fun AppFrame(
     onTogglePlay: () -> Unit,
     onClosePlayer: () -> Unit,
     overlay: @Composable BoxScope.() -> Unit = {},
-    /** Dark glass whatever the theme, for when the page behind is video. */
+    /** A solid black dock whatever the theme, for when the page is video. */
     darkChrome: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = NeptubeTheme.colors
     val showMini = miniVideo != null
     val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val chromeHeight = systemBottom + 8.dp +
-        (if (showTabs) NavBarHeight + 8.dp else 0.dp) +
-        (if (showMini) MiniPlayerHeight + 8.dp else 0.dp)
+    val chromeHeight = systemBottom +
+        (if (showTabs) TabBarHeight else 0.dp) +
+        (if (showMini) MiniPlayerHeight else 0.dp)
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         val backdrop = rememberLayerBackdrop()
@@ -349,29 +353,32 @@ fun AppFrame(
             LocalBackdrop provides backdrop,
             LocalNeptubeColors provides if (darkChrome) DarkColors else colors,
         ) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = systemBottom + 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            AnimatedVisibility(
+                visible = showTabs || showMini,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(Motion.liquid()) { it },
+                exit = slideOutVertically(Motion.standard(Motion.Quick)) { it },
             ) {
-                AnimatedVisibility(
-                    visible = showMini,
-                    enter = fadeIn(Motion.standard()) + slideInVertically(Motion.liquid()) { it / 2 },
-                    exit = fadeOut(Motion.standard(Motion.Quick)) + slideOutVertically(Motion.standard(Motion.Quick)) { it / 2 },
-                ) {
-                    // The last video stays on screen while the bar animates out after closing.
-                    var shown by remember { mutableStateOf(miniVideo) }
-                    if (miniVideo != null) shown = miniVideo
-                    shown?.let { video ->
-                        MiniPlayer(video, isPlaying, progress, onExpandPlayer, onTogglePlay, onClosePlayer, Modifier.widthIn(max = 560.dp))
+                DockSurface(solid = darkChrome) {
+                    AnimatedVisibility(
+                        visible = showMini,
+                        enter = fadeIn(Motion.standard()) + expandVertically(Motion.liquid()),
+                        exit = fadeOut(Motion.standard(Motion.Quick)) + shrinkVertically(Motion.standard(Motion.Quick)),
+                    ) {
+                        // The last video stays on screen while the row animates out after closing.
+                        var shown by remember { mutableStateOf(miniVideo) }
+                        if (miniVideo != null) shown = miniVideo
+                        shown?.let { video -> MiniPlayer(video, isPlaying, progress, onExpandPlayer, onTogglePlay, onClosePlayer) }
                     }
-                }
-                AnimatedVisibility(
-                    visible = showTabs,
-                    enter = fadeIn(Motion.standard()) + slideInVertically(Motion.liquid()) { it },
-                    exit = fadeOut(Motion.standard(Motion.Quick)) + slideOutVertically(Motion.standard(Motion.Quick)) { it },
-                ) {
-                    GlassNavBar(Tabs, selectedTab, onSelectTab, onSearch, Modifier.widthIn(max = 560.dp))
+                    AnimatedVisibility(
+                        visible = showTabs,
+                        enter = fadeIn(Motion.standard()) + expandVertically(Motion.liquid()),
+                        exit = fadeOut(Motion.standard(Motion.Quick)) + shrinkVertically(Motion.standard(Motion.Quick)),
+                    ) {
+                        TabBar(Tabs, selectedTab, onSelectTab, onSearch)
+                    }
+                    // The bar's own colour carries on behind the system gesture area.
+                    Spacer(Modifier.height(systemBottom))
                 }
             }
         }

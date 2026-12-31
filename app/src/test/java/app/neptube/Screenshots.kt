@@ -94,6 +94,16 @@ private class FakeArtwork(private val key: String) : Fetcher {
         ImageFetchResult(artwork(key).asImage(), isSampled = false, dataSource = DataSource.MEMORY)
 }
 
+/** Replaces image loading with painted pictures: no network, and the same result on every run. */
+internal fun installFakeArtwork() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    SingletonImageLoader.setUnsafe(
+        ImageLoader.Builder(context)
+            .components { add(Fetcher.Factory<Uri> { data, _, _ -> FakeArtwork(data.toString()) }) }
+            .build(),
+    )
+}
+
 internal val SampleVideos = listOf(
     "Building a cabin in the woods, start to finish" to "Northern Timber",
     "The deep sea is stranger than you think" to "Blue Planet Lab",
@@ -175,14 +185,7 @@ class Screenshots {
     val compose = createComposeRule()
 
     @Before
-    fun fakeImages() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        SingletonImageLoader.setUnsafe(
-            ImageLoader.Builder(context)
-                .components { add(Fetcher.Factory<Uri> { data, _, _ -> FakeArtwork(data.toString()) }) }
-                .build(),
-        )
-    }
+    fun fakeImages() = installFakeArtwork()
 
     private fun settle() = repeat(5) {
         compose.waitForIdle()
@@ -333,7 +336,7 @@ class Screenshots {
         Framed(1, mini = null, darkChrome = true) {
             // A short that has not been resolved yet: no title or channel, just its frame.
             val feed = SampleShorts.map { VideoItem(id = it.id, title = "", thumbnailUrl = it.thumbnailUrl, isShort = true) }
-            ShortsScreen(ShortsFeedState(feed, loading = false), 0, PlayerUiState(video = feed[0], loading = true, shorts = true), null, subscribed = false, ShortsActions())
+            ShortsScreen(ShortsFeedState(feed, loading = false), 0, PlayerUiState(video = feed[0], loading = true, shorts = true, videoAspect = 9f / 16f), null, subscribed = false, ShortsActions())
         }
     }
 

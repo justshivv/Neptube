@@ -28,8 +28,12 @@ bounces.
   exception is the dark fade over video that keeps player controls and captions readable.
 - Edge to edge on phones: feed artwork is full width and square-cornered, in one column.
   Wider windows get a grid of rounded cards.
-- Glass is for chrome that floats over content: the tab bar, the mini player, top bar buttons,
-  action pills. Content itself sits on quiet panels or directly on the background.
+- Glass is for chrome that floats over content: top bar buttons and action pills. Content
+  itself sits on quiet panels or directly on the background.
+- The dock is one full-width frosted bar fixed to the bottom edge. It holds the tabs and,
+  when something is playing, the mini player as a row above them. The highlight covers the
+  whole selected tab, icon and label. Over video the dock is solid black.
+- Shorts are video from the status bar to the dock, with bare icons and text on top.
 - Glass falls back to solid surfaces below Android 12 and when "Reduce transparency" is on.
 - Bricolage Grotesque for interface titles. System sans for body text and for anything an
   uploader wrote (video titles, comments, descriptions).

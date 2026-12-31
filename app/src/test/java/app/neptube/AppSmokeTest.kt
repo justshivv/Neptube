@@ -3,6 +3,7 @@ package app.neptube
 import android.content.ComponentName
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -43,6 +44,10 @@ class AppSmokeTest {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
     }
 
+    /** Pictures come from a painter, not the network, so runs do not depend on what YouTube serves. */
+    @Before
+    fun fakeImages() = installFakeArtwork()
+
     private fun tab(label: String) =
         compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
 
@@ -62,7 +67,7 @@ class AppSmokeTest {
 
         tab("Shorts").performClick()
         // The tab label and the title over the pager.
-        assertEquals(2, compose.onAllNodesWithText("Shorts").fetchSemanticsNodes().size)
+        tab("Shorts").assertIsSelected()
 
         tab("Discover").performClick()
         compose.onNodeWithContentDescription("Search").performClick()

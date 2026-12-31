@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,7 +62,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +69,26 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.offset
+import kotlinx.coroutines.delay
+import app.neptube.ui.components.formatTime
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -157,10 +175,12 @@ class ShortsViewModel(private val youtube: YouTubeRepository) : ViewModel() {
 }
 
 class ShortsActions(
-    /** A short has settled on screen; [next] is the one below it, if known. */
-    val onSettled: (video: VideoItem, next: VideoItem?) -> Unit = { _, _ -> },
+    /** A short is on screen or about to land there; [upcoming] are the ones below it. */
+    val onShown: (video: VideoItem, upcoming: List<VideoItem>) -> Unit = { _, _ -> },
     val loadMore: () -> Unit = {},
     val togglePlay: () -> Unit = {},
+    val seekBy: (Long) -> Unit = {},
+    val seekTo: (Long) -> Unit = {},
     val retry: () -> Unit = {},
     val toggleSubscription: (VideoItem) -> Unit = {},
     val openChannel: (String) -> Unit = {},
@@ -214,13 +234,15 @@ private fun ShortsHost(feed: ShortsFeedState, startIndex: Int, onLoadMore: () ->
 
     val actions = remember(pushed) {
         ShortsActions(
-            onSettled = { video, next ->
+            onShown = { video, upcoming ->
                 val state = container.player.state.value
                 if (!state.shorts || state.video?.id != video.id) container.player.play(video, shorts = true)
-                next?.let(container.player::prefetch)
+                upcoming.forEach { container.player.prefetch(it, warm = true) }
             },
             loadMore = onLoadMore,
             togglePlay = container.player::togglePlay,
+            seekBy = container.player::seekBy,
+            seekTo = container.player::seekTo,
             retry = container.player::retry,
             toggleSubscription = { video ->
                 val channelId = video.channelId
@@ -303,23 +325,12 @@ fun ShortsScreen(
                 else -> ShortsPager(feed.items, startIndex, playerState, player, subscribed, actions)
             }
 
-            // Title or back button over a scrim, so it reads on any frame.
-            Box(
-                Modifier.fillMaxWidth().height(statusBar + 96.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))),
-            )
-            Row(
-                Modifier.padding(top = statusBar + 8.dp, start = if (actions.back != null) 8.dp else 16.dp).height(48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (actions.back != null) {
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Back", onClick = actions.back),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White) }
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text("Shorts", style = Type.Title, color = colors.ink)
+            actions.back?.let { back ->
+                Box(
+                    Modifier.padding(top = statusBar + 4.dp, start = 4.dp).size(48.dp).clip(CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = "Back", onClick = back),
+                    contentAlignment = Alignment.Center,
+                ) { VideoIcon(Icons.AutoMirrored.Rounded.ArrowBack, 26.dp, "Back") }
             }
         }
     }
@@ -338,9 +349,14 @@ private fun ShortsPager(
     val latestVideos by rememberUpdatedState(videos)
     val latestActions by rememberUpdatedState(actions)
 
+    val dragged by pagerState.interactionSource.collectIsDraggedAsState()
+
+    // Playback moves to the next short the moment the finger lifts and the pager knows where it
+    // is heading, not after the slide has finished. While the finger is down nothing changes.
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage to latestVideos.size }.collect { (page, count) ->
-            latestVideos.getOrNull(page)?.let { latestActions.onSettled(it, latestVideos.getOrNull(page + 1)) }
+        snapshotFlow { (if (dragged) -1 else pagerState.targetPage) to latestVideos.size }.collect { (page, count) ->
+            if (page < 0) return@collect
+            latestVideos.getOrNull(page)?.let { latestActions.onShown(it, latestVideos.drop(page + 1).take(2)) }
             if (page >= count - 3) latestActions.loadMore()
         }
     }
@@ -376,168 +392,259 @@ private fun ShortPage(
     subscribed: Boolean,
     actions: ShortsActions,
 ) {
-    val colors = NeptubeTheme.colors
     val chrome = LocalBottomChromeHeight.current
+    val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val error = state?.error
     val waiting = state != null && error == null && (state.loading || state.isBuffering)
     val started = state != null && !state.loading && error == null && player != null
     val paused = started && state?.isPlaying == false && !waiting && !state.ended
+    val latest by rememberUpdatedState(actions)
+
+    // The still covers the video until its first frames are showing, and not again when it loops.
+    var shown by remember { mutableStateOf(false) }
+    val moving = started && (state?.positionMs ?: 0L) >= 80L
+    LaunchedEffect(started, moving) {
+        if (!started) shown = false else if (moving) shown = true
+    }
+
+    // Which side was double-tapped last, for the brief "10 seconds" mark.
+    var skip by remember { mutableStateOf(0) }
+    var skips by remember { mutableStateOf(0) }
+    LaunchedEffect(skips) {
+        if (skip != 0) {
+            delay(600)
+            skip = 0
+        }
+    }
+    var scrubTo by remember { mutableStateOf<Long?>(null) }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = started,
-                onClickLabel = if (paused) "Play" else "Pause",
-                onClick = actions.togglePlay,
-            ),
+            .pointerInput(started) {
+                if (!started) return@pointerInput
+                detectTapGestures(
+                    onTap = { latest.togglePlay() },
+                    onDoubleTap = { offset ->
+                        val forward = offset.x > size.width / 2f
+                        latest.seekBy(if (forward) 10_000 else -10_000)
+                        skip = if (forward) 1 else -1
+                        skips++
+                    },
+                )
+            }
+            .semantics {
+                if (started) {
+                    onClick(if (paused) "Play" else "Pause") {
+                        latest.togglePlay()
+                        true
+                    }
+                }
+            },
     ) {
-        // The frame fills the page as a dim backdrop, so letterboxed shorts are not framed in black.
-        NetworkImage(frameUrl, null, Modifier.fillMaxSize(), RectangleShape)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)))
-
-        val aspect = state?.videoAspect ?: (9f / 16f)
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val container = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
-            Box(Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < container)) {
-                // A texture view, unlike a surface view, draws inside the page, so it scrolls with
-                // the pager and can sit under the glass tab bar.
-                if (started) PlayerSurface(player!!, Modifier.fillMaxSize(), SURFACE_TYPE_TEXTURE_VIEW)
-                // Until the first frames arrive, the still stands in for the video.
-                if (!started || (state?.positionMs ?: 0L) < 80L) {
-                    NetworkImage(frameUrl, null, Modifier.fillMaxSize(), RectangleShape, ContentScale.Fit)
+        // The video has everything between the status bar and the dock. Upright shorts are scaled
+        // to cover that space, trimming a little off the sides; anything wider is fitted on black.
+        Box(Modifier.fillMaxSize().padding(top = statusBar, bottom = chrome)) {
+            val aspect = state?.videoAspect ?: (9f / 16f)
+            Box(Modifier.fillMaxSize().clipToBounds()) {
+                Box(Modifier.videoFrame(aspect)) {
+                    // A texture view, unlike a surface view, draws inside the page, so it scrolls with the pager.
+                    if (started) PlayerSurface(player!!, Modifier.fillMaxSize(), SURFACE_TYPE_TEXTURE_VIEW)
+                    if (!shown) NetworkImage(frameUrl, null, Modifier.fillMaxSize(), RectangleShape, ContentScale.Crop)
                 }
             }
-        }
 
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(chrome + 220.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))),
-        )
+            // Keeps the caption and channel readable on bright video.
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
+            )
 
-        if (waiting) CircularProgressIndicator(Modifier.align(Alignment.Center).size(44.dp), color = Color.White, strokeWidth = 3.dp)
+            if (waiting) CircularProgressIndicator(Modifier.align(Alignment.Center).size(44.dp), color = Color.White, strokeWidth = 3.dp)
 
-        AnimatedVisibility(
-            visible = paused,
-            modifier = Modifier.align(Alignment.Center),
-            enter = fadeIn(Motion.standard(Motion.Quick)) + scaleIn(Motion.standard(Motion.Quick), initialScale = 0.8f),
-            exit = fadeOut(Motion.standard(Motion.Quick)) + scaleOut(Motion.standard(Motion.Quick), targetScale = 1.15f),
-        ) {
-            Box(Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(44.dp), tint = Color.White)
+            AnimatedVisibility(
+                visible = paused && scrubTo == null,
+                modifier = Modifier.align(Alignment.Center),
+                enter = fadeIn(Motion.standard(Motion.Quick)) + scaleIn(Motion.standard(Motion.Quick), initialScale = 0.8f),
+                exit = fadeOut(Motion.standard(Motion.Quick)) + scaleOut(Motion.standard(Motion.Quick), targetScale = 1.15f),
+            ) {
+                Box(Modifier.size(76.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(44.dp), tint = Color.White)
+                }
             }
-        }
 
-        if (error != null) {
-            Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(error, style = Type.Body, color = Color.White, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    "Try again",
-                    Modifier.clip(CircleShape).background(Color.White).clickable(role = Role.Button, onClick = actions.retry).padding(horizontal = 20.dp, vertical = 10.dp),
-                    style = Type.BodyStrong,
-                    color = Color.Black,
+            SkipMark(visible = skip < 0, Icons.Rounded.Replay10, Modifier.align(Alignment.CenterStart).padding(start = 40.dp))
+            SkipMark(visible = skip > 0, Icons.Rounded.Forward10, Modifier.align(Alignment.CenterEnd).padding(end = 40.dp))
+
+            if (error != null) {
+                Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(error, style = Type.Body.onVideo(), color = Color.White, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "Try again",
+                        Modifier.clip(CircleShape).background(Color.White).clickable(role = Role.Button, onClick = actions.retry).padding(horizontal = 20.dp, vertical = 10.dp),
+                        style = Type.BodyStrong,
+                        color = Color.Black,
+                    )
+                }
+            }
+
+            // Who made it and what it is, bottom left.
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 76.dp, bottom = 30.dp)) {
+                val channelId = video.channelId
+                if (video.channelName.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .clip(CircleShape)
+                                .clickable(enabled = channelId != null, onClickLabel = "Open channel") { channelId?.let(actions.openChannel) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(video.channelAvatarUrl, video.channelName, size = 38.dp)
+                            Text(
+                                video.channelName,
+                                Modifier.padding(start = 10.dp, end = 12.dp),
+                                style = Type.BodyStrong.onVideo(),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (channelId != null) {
+                            val interaction = remember { MutableInteractionSource() }
+                            Text(
+                                if (subscribed) "Subscribed" else "Subscribe",
+                                Modifier
+                                    .pressScale(interaction)
+                                    .clip(CircleShape)
+                                    .background(if (subscribed) Color.White.copy(alpha = 0.22f) else Color.White)
+                                    .clickable(interaction, indication = null, role = Role.Button) { actions.toggleSubscription(video) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                style = Type.Label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                                color = if (subscribed) Color.White else Color.Black,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                if (video.title.isNotBlank()) {
+                    Text(video.title, style = Type.Body.onVideo(), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else if (error == null) {
+                    Box(Modifier.fillMaxWidth(0.5f).height(14.dp).skeleton())
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth(0.85f).height(14.dp).skeleton())
+                }
+            }
+
+            // What you can do with it, bottom right.
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val likes = state?.details?.likeCount ?: -1
+                // Likes are a number only: they cannot be given without an account.
+                if (likes >= 0) ShortAction(Icons.Rounded.ThumbUp, formatCount(likes), description = "$likes likes", onClick = null)
+                ShortAction(Icons.AutoMirrored.Rounded.Comment, "Comments") { actions.openComments(video) }
+                ShortAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save") { actions.save(video) }
+                ShortAction(Icons.Rounded.Share, "Share") { actions.share(video) }
+            }
+
+            val duration = state?.durationMs ?: 0L
+            if (started && duration > 0L) {
+                scrubTo?.let { target ->
+                    Text(
+                        "${formatTime(target)} / ${formatTime(duration)}",
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)
+                            .clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                        style = Type.BodyStrong,
+                        color = Color.White,
+                    )
+                }
+                // Sits on the bottom edge of the video; drag or tap it to move through the short.
+                Scrubber(
+                    positionMs = state!!.positionMs,
+                    durationMs = duration,
+                    bufferedMs = 0,
+                    segments = emptyList(),
+                    onSeek = actions.seekTo,
+                    onScrubbing = { if (!it) scrubTo = null },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    slim = true,
+                    onPreview = { scrubTo = it },
                 )
             }
         }
+    }
+}
 
-        // Who made it and what it is, bottom left.
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 84.dp, bottom = chrome + 20.dp)) {
-            val channelId = video.channelId
-            if (video.channelName.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier
-                            .weight(1f, fill = false)
-                            .clip(CircleShape)
-                            .clickable(enabled = channelId != null, onClickLabel = "Open channel") { channelId?.let(actions.openChannel) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(video.channelAvatarUrl, video.channelName, size = 36.dp)
-                        Text(
-                            video.channelName,
-                            Modifier.padding(start = 10.dp, end = 12.dp),
-                            style = Type.BodyStrong,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (channelId != null) {
-                        val interaction = remember { MutableInteractionSource() }
-                        Text(
-                            if (subscribed) "Subscribed" else "Subscribe",
-                            Modifier
-                                .pressScale(interaction)
-                                .clip(CircleShape)
-                                .background(if (subscribed) Color.White.copy(alpha = 0.22f) else Color.White)
-                                .clickable(interaction, indication = null, role = Role.Button) { actions.toggleSubscription(video) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            style = Type.Label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                            color = if (subscribed) Color.White else Color.Black,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-            if (video.title.isNotBlank()) {
-                Text(video.title, style = Type.Body, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            } else if (error == null) {
-                Box(Modifier.fillMaxWidth(0.5f).height(14.dp).skeleton())
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth(0.85f).height(14.dp).skeleton())
-            }
-        }
-
-        // What you can do with it, bottom right.
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = chrome + 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            val likes = state?.details?.likeCount ?: -1
-            if (likes >= 0) ShortStat(Icons.Rounded.ThumbUp, formatCount(likes), "$likes likes")
-            ShortAction(Icons.AutoMirrored.Rounded.Comment, "Comments") { actions.openComments(video) }
-            ShortAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Save") { actions.save(video) }
-            ShortAction(Icons.Rounded.Share, "Share") { actions.share(video) }
-        }
-
-        if (started && (state?.durationMs ?: 0L) > 0L) {
-            Box(Modifier.align(Alignment.BottomStart).padding(bottom = chrome + 2.dp).fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.25f))) {
-                Box(Modifier.fillMaxWidth(state!!.progress).height(2.dp).background(colors.accent))
-            }
+/** The mark that flashes on the side of the video that was double-tapped. */
+@Composable
+private fun SkipMark(visible: Boolean, icon: ImageVector, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(Motion.standard(Motion.Quick)) + scaleIn(Motion.standard(Motion.Quick), initialScale = 0.8f),
+        exit = fadeOut(Motion.standard()),
+    ) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(34.dp), tint = Color.White)
         }
     }
 }
 
+/** White text straight on video: a soft dark shadow keeps it readable on bright frames. */
+private fun TextStyle.onVideo() = copy(shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 1f), blurRadius = 8f))
+
+/** A white icon straight on video, with a dark copy just beneath it standing in for a shadow. */
 @Composable
-private fun ShortAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun VideoIcon(icon: ImageVector, size: Dp, description: String? = null) {
+    Box(contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(size).offset(y = 1.dp), tint = Color.Black.copy(alpha = 0.4f))
+        Icon(icon, description, Modifier.size(size), tint = Color.White)
+    }
+}
+
+/**
+ * Sizes the video for its page. An upright video covers the page when that trims no more than
+ * a fifth of it; otherwise the whole picture is fitted inside.
+ */
+private fun Modifier.videoFrame(aspect: Float) = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val page = width.toFloat() / height.coerceAtLeast(1)
+    val trimmed = 1f - minOf(page / aspect, aspect / page)
+    val cover = aspect < 1f && trimmed <= 0.2f
+    // Covering matches the tighter side and lets the other overflow; fitting does the opposite.
+    val matchWidth = if (cover) aspect < page else aspect > page
+    val w = if (matchWidth) width else (height * aspect).roundToInt()
+    val h = if (matchWidth) (width / aspect).roundToInt() else height
+    val placeable = measurable.measure(Constraints.fixed(w.coerceAtLeast(1), h.coerceAtLeast(1)))
+    layout(width, height) { placeable.place((width - w) / 2, (height - h) / 2) }
+}
+
+/** An icon with a caption beneath it. Without [onClick] it only reports a number. */
+@Composable
+private fun ShortAction(icon: ImageVector, label: String, description: String? = null, onClick: (() -> Unit)?) {
     val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier
-            .pressScale(interaction, pressedScale = 0.9f)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
-            .width(64.dp),
+            .width(64.dp)
+            .then(
+                if (onClick == null) Modifier.semantics(mergeDescendants = true) { description?.let { contentDescription = it } }
+                else Modifier
+                    .pressScale(interaction, pressedScale = 0.88f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
+            )
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(24.dp), tint = Color.White)
-        }
-        Text(label, Modifier.padding(top = 4.dp), style = Type.Caption, color = Color.White, maxLines = 1)
-    }
-}
-
-/** Looks like an action but only reports a number: likes cannot be given without an account. */
-@Composable
-private fun ShortStat(icon: ImageVector, value: String, description: String) {
-    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, description, Modifier.padding(top = 4.dp).size(26.dp), tint = Color.White)
-        Text(value, Modifier.padding(top = 4.dp), style = Type.Caption, color = Color.White, maxLines = 1)
+        VideoIcon(icon, 30.dp)
+        Text(label, Modifier.padding(top = 5.dp), style = Type.Caption.onVideo(), color = Color.White, maxLines = 1)
     }
 }
 
@@ -594,14 +701,10 @@ fun ShortTile(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifi
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
     ) {
         NetworkImage(video.thumbnailUrl, null, Modifier.fillMaxSize(), shape)
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(96.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))),
-        )
         Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-            Text(video.title, style = Type.Label, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(video.title, style = Type.Label.onVideo(), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (video.viewCount >= 0) {
-                Text("${formatCount(video.viewCount)} views", style = Type.Caption, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
+                Text("${formatCount(video.viewCount)} views", style = Type.Caption.onVideo(), color = Color.White, maxLines = 1)
             }
         }
     }

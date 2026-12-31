@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -187,9 +186,7 @@ private fun StageError(message: String, actions: StageActions) {
 private fun StageControls(state: PlayerUiState, fullscreen: Boolean, actions: StageActions, onScrubbing: (Boolean) -> Unit) {
     val edge = if (fullscreen) 24.dp else 8.dp
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.35f to Color.Black.copy(alpha = 0.2f), 0.65f to Color.Black.copy(alpha = 0.2f), 1f to Color.Black.copy(alpha = 0.7f)),
-        ),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)),
     ) {
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = edge, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundControl(Icons.Rounded.KeyboardArrowDown, "Minimize player", actions.collapse)
@@ -282,19 +279,25 @@ fun Scrubber(
     onSeek: (Long) -> Unit,
     onScrubbing: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** A hairline along the bottom edge that thickens and grows a thumb only while it is dragged. */
+    slim: Boolean = false,
+    /** The position under the finger while dragging, null once it lifts. */
+    onPreview: (Long?) -> Unit = {},
 ) {
     val accent = NeptubeTheme.colors.accent
+    val preview by rememberUpdatedState(onPreview)
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val duration by rememberUpdatedState(durationMs)
     val seek by rememberUpdatedState(onSeek)
     val scrubbingChanged by rememberUpdatedState(onScrubbing)
 
     val played = dragFraction ?: if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val thumb by animateFloatAsState(if (dragFraction != null) 9f else 6f, Motion.liquid(), label = "thumb")
+    val thumb by animateFloatAsState(if (dragFraction != null) 9f else if (slim) 0f else 6f, Motion.liquid(), label = "thumb")
+    val track by animateFloatAsState(if (!slim) 4f else if (dragFraction != null) 5f else 2f, Motion.liquid(), label = "track")
 
     Canvas(
         modifier
-            .height(40.dp)
+            .height(if (slim) 28.dp else 40.dp)
             .progressSemantics(played)
             .semantics {
                 contentDescription = "Seek"
@@ -310,27 +313,30 @@ fun Scrubber(
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
-                        dragFraction = (offset.x / size.width).coerceIn(0f, 1f)
+                        dragFraction = (offset.x / size.width).coerceIn(0f, 1f).also { preview((it * duration).toLong()) }
                         scrubbingChanged(true)
                     },
                     onDragEnd = {
                         dragFraction?.let { if (duration > 0) seek((it * duration).toLong()) }
                         dragFraction = null
+                        preview(null)
                         scrubbingChanged(false)
                     },
                     onDragCancel = {
                         dragFraction = null
+                        preview(null)
                         scrubbingChanged(false)
                     },
                 ) { change, _ ->
                     change.consume()
-                    dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                    dragFraction = (change.position.x / size.width).coerceIn(0f, 1f).also { preview((it * duration).toLong()) }
                 }
             },
     ) {
-        val trackHeight = 4.dp.toPx()
-        val top = (size.height - trackHeight) / 2f
-        val radius = CornerRadius(trackHeight / 2f)
+        val trackHeight = track.dp.toPx()
+        // The slim bar hugs the bottom edge; the touch area reaches up from it.
+        val top = if (slim) size.height - trackHeight else (size.height - trackHeight) / 2f
+        val radius = if (slim) CornerRadius.Zero else CornerRadius(trackHeight / 2f)
         fun bar(color: Color, from: Float, to: Float) {
             if (to > from) drawRoundRect(color, Offset(size.width * from, top), Size(size.width * (to - from), trackHeight), radius)
         }
@@ -343,7 +349,7 @@ fun Scrubber(
             }
         }
         bar(Color.White, 0f, played)
-        drawCircle(Color.White, thumb.dp.toPx(), Offset(size.width * played, size.height / 2f))
+        if (thumb > 0f) drawCircle(Color.White, thumb.dp.toPx(), Offset(size.width * played, top + trackHeight / 2f))
     }
 }
 

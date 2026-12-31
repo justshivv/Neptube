@@ -19,13 +19,15 @@ The screenshots come from the test suite and use made-up sample data.
   [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor), which talks to YouTube's
   InnerTube API, and played with Media3.
 - Skips sponsor reads and other marked segments using [SponsorBlock](https://sponsor.ajay.app).
-- Shorts: a swipeable feed, plus a Shorts tab on channel pages.
+- Shorts: a full-screen swipeable feed, plus a Shorts tab on channel pages. The next shorts
+  are preloaded so a swipe starts playing right away. Double-tap either side to skip 10
+  seconds, or drag the progress bar.
 - Subscriptions, watch history, Watch later and playlists, all stored on the device.
 - Background audio, an audio-only mode and picture-in-picture.
 - Optional sign-in for your own "For you" home feed, subscriptions, playlists and liked videos,
   read through YouTube's InnerTube API.
-- A plain black or white interface with full-width artwork, and a glass tab bar, mini player
-  and controls that refract what is behind them.
+- A plain black or white interface with full-width artwork, a frosted dock for the tabs and
+  the mini player, and glass buttons that refract what is behind them.
 - Opens youtube.com and youtu.be links, including links shared from other apps.
 
 ## Status
