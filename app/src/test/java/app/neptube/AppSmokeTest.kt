@@ -1,0 +1,106 @@
+package app.neptube
+
+import android.content.ComponentName
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import app.neptube.player.PlaybackService
+import app.neptube.ui.DeepLink
+import app.neptube.ui.NeptubeRoot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Boots the real app shell with real dependencies and walks through its navigation. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-420dpi")
+class AppSmokeTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val container get() = ApplicationProvider.getApplicationContext<NeptubeApp>().container
+
+    /** Robolectric cannot bind the playback service, so let connections fail cleanly. */
+    @Before
+    fun playbackServiceIsUnavailable() {
+        val app = ApplicationProvider.getApplicationContext<NeptubeApp>()
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+    }
+
+    private fun tab(label: String) =
+        compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+
+    @Test
+    fun tabsSearchAndSettingsOpen() {
+        compose.setContent { NeptubeRoot(container) }
+        // The tab label and the page title.
+        assertEquals(2, compose.onAllNodesWithText("Discover").fetchSemanticsNodes().size)
+
+        tab("Library").performClick()
+        compose.onNodeWithText("History").assertIsDisplayed()
+        // The Watch later playlist is created on a background thread at first launch.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Watch later", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+        tab("Subscriptions").performClick()
+        compose.onNodeWithText("Subscribe to a few channels").assertIsDisplayed()
+
+        tab("Shorts").performClick()
+        // The tab label and the title over the pager.
+        assertEquals(2, compose.onAllNodesWithText("Shorts").fetchSemanticsNodes().size)
+
+        tab("Discover").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search YouTube").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsOpensFromHome() {
+        compose.setContent { NeptubeRoot(container) }
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Appearance").assertIsDisplayed()
+        compose.onNodeWithText("Sign in with Google").performClick()
+        // Google's page is a WebView the test can't drive; the frame around it is ours.
+        compose.onNodeWithText("Sign in to YouTube").assertIsDisplayed()
+        compose.onNodeWithText("accounts.google.com").assertIsDisplayed()
+    }
+
+    @Test
+    fun sharedVideoLinkOpensTheWatchPage() {
+        var handled = false
+        compose.setContent { NeptubeRoot(container, link = DeepLink.Video("dQw4w9WgXcQ"), onLinkHandled = { handled = true }) }
+        compose.waitForIdle()
+        assertTrue(handled)
+        val state = container.player.state.value
+        assertEquals("dQw4w9WgXcQ", state.video?.id)
+        assertTrue(state.expanded)
+        // The watch page is up: its Up next section only exists there.
+        assertTrue(compose.onAllNodesWithText("Up next").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun sharedShortsLinkOpensTheShortsPlayer() {
+        compose.setContent { NeptubeRoot(container, link = DeepLink.Short("abcdefghijk")) }
+        compose.waitForIdle()
+        val state = container.player.state.value
+        assertEquals("abcdefghijk", state.video?.id)
+        assertTrue(state.shorts)
+        assertTrue(!state.expanded)
+        compose.onNodeWithContentDescription("Back").assertExists()
+    }
+}
